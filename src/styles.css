@@ -396,3 +396,5 @@ input.invalid{border-color:#c94a5a;background:#fff4f5}
 .inv-summary b{color:var(--text)}
 .inv-table td .small{margin-top:3px}.inv-table td.nowrap{white-space:nowrap}
 .export-group{padding:12px 0;border-bottom:1px solid var(--line)}.export-group:last-child{border-bottom:0}.export-group strong{display:block;margin-bottom:8px}.export-group p{margin:8px 0 0}
+.tabs.compact{margin-bottom:0}.tabs.compact button{padding:7px 12px}
+.unpaid-table tr.group-row td{background:#fbf8fa;cursor:pointer;border-top:2px solid #f0e6eb}
