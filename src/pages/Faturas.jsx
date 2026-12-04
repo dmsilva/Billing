@@ -49,6 +49,7 @@ export default function Faturas() {
   const [zipping, setZipping] = useState(null)
   const [printing, setPrinting] = useState(null)
   const [exportMenu, setExportMenu] = useState(false)
+  const [moreFilters, setMoreFilters] = useState(false)
 
   const base = useMemo(() => invoiceRows.filter(r => (!month || monthOf(r.data) === month) && (!origem || (origem === 'rececao') === (r.source.origem === 'rececao')) && matchesInvoice(r, q)), [invoiceRows, month, origem, q])
   const counts = useMemo(() => Object.fromEntries(Object.entries(TABS).map(([k, t]) => [k, base.filter(t.test).length])), [base])
@@ -184,7 +185,6 @@ export default function Faturas() {
     <>
       <Panel
         title="Faturas"
-        hint="As faturas da receção ligam-se sozinhas ao extrato CGD e passam a Conferidas. As restantes ficam em Por confirmar."
         actions={<>
           <label className="button-like secondary" title="PDF ou foto. Também podes arrastar os ficheiros para qualquer sítio desta página.">
             <input type="file" accept={ACCEPTED} multiple hidden onChange={e => { openDroppedInvoices(e.target.files); e.target.value = '' }} />
@@ -203,8 +203,11 @@ export default function Faturas() {
         <div className="filters flat">
           <input className="search" type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Pesquisar fornecedor, documento, descrição ou valor…" aria-label="Pesquisar faturas" />
           <Select value={month} onChange={setMonth} options={months} placeholder="Todos os meses" aria-label="Mês" />
-          <Select value={origem} onChange={setOrigem} options={[{ value: 'rececao', label: 'Enviadas pela receção' }, { value: 'admin', label: 'Registadas pela administração' }]} placeholder="Todas as origens" aria-label="Origem" />
-          <Select value={order} onChange={v => setOrder(v || 'chegada')} options={[{ value: 'chegada', label: 'Últimas que chegaram primeiro' }, { value: 'recentes', label: 'Data: mais recentes primeiro' }, { value: 'antigas', label: 'Data: mais antigas primeiro' }]} aria-label="Ordenar" />
+          <button type="button" className="secondary" onClick={() => setMoreFilters(v => !v)}>{moreFilters ? 'Menos filtros' : `Mais filtros${origem ? ' (1)' : ''}`}</button>
+          {moreFilters && <>
+            <Select value={origem} onChange={setOrigem} options={[{ value: 'rececao', label: 'Enviadas pela receção' }, { value: 'admin', label: 'Registadas pela administração' }]} placeholder="Todas as origens" aria-label="Origem" />
+            <Select value={order} onChange={v => setOrder(v || 'chegada')} options={[{ value: 'chegada', label: 'Últimas que chegaram primeiro' }, { value: 'recentes', label: 'Data: mais recentes primeiro' }, { value: 'antigas', label: 'Data: mais antigas primeiro' }]} aria-label="Ordenar" />
+          </>}
         </div>
 
         {chosen.length > 0 ? (
