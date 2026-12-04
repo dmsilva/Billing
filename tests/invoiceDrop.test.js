@@ -101,6 +101,8 @@ describe('gravar', () => {
     expect(row.observacoes).toBe('NIF do fornecedor: 500829993\nATCUD: JJ-1\nAdicionada arrastando o ficheiro (valores do código QR).')
   })
   it('recusa valor inválido ou falta de data', () => {
+    expect(draftToInvoice({ ...d, pagamento: 'CGD', debitoDireto: true, emailDe: 'CUR' }, { userId: 'u1', now: 'T' }).row).toMatchObject({ estado: 'Validada', validated_by: 'u1', validated_at: 'T' })
+    expect(draftToInvoice({ ...d, pagamento: 'Numerário' }, { userId: 'u1', now: 'T' }).row.estado).toBe('Validada')
     expect(draftToInvoice({ ...d, valor: 'abc' }, {}).error).toMatch(/valor/)
     expect(draftToInvoice({ ...d, data: '' }, {}).error).toMatch(/data/)
   })
