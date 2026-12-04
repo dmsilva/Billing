@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useData } from '../data/DataProvider'
 import { supabase } from '../supabase'
-import { ConfirmButton, Empty, Kpi, Modal, Panel, useToast } from '../components/ui'
+import { ConfirmButton, Empty, Modal, Panel, useToast } from '../components/ui'
 import { unpaidBySupplier } from '../lib/finance'
 import { euro, sameAmount, sumBy } from '../lib/money'
 import { daysBetween, formatDate, todayIso } from '../lib/dates'
@@ -17,6 +17,7 @@ export default function PorLiquidar() {
   const [selected, setSelected] = useState(() => new Set())
   const [paying, setPaying] = useState(false)
   const [summary, setSummary] = useState(false)
+  const [view, setView] = useState('abertas')
   const [open, setOpen] = useState(() => new Set())
   const toggleOpen = id => setOpen(prev => { const next = new Set(prev); next.has(id) ? next.delete(id) : next.add(id); return next })
   const [withProof, setWithProof] = useState(() => new Set())
@@ -56,54 +57,65 @@ export default function PorLiquidar() {
 
   return (
     <>
-      <Panel title="Faturas por pagar" hint="Faturas registadas como “Por pagar”. Escolhe as que pagaste (por exemplo, todas as do mês de um fornecedor) e regista um único pagamento. Enquanto estão por pagar não entram nos totais; depois de liquidadas contam como CGD ou Numerário, conforme o pagamento.">
+      <Panel title="Faturas por pagar" hint="Escolhe as que pagaste e carrega em Liquidar. Só entram nos totais depois de liquidadas."
+        actions={<div className="tabs compact" role="tablist">
+          <button type="button" role="tab" aria-selected={view === 'abertas'} className={view === 'abertas' ? 'on' : ''} onClick={() => setView('abertas')}>Por pagar <span className="tab-count">{all.length}</span></button>
+          <button type="button" role="tab" aria-selected={view === 'pagas'} className={view === 'pagas' ? 'on' : ''} onClick={() => setView('pagas')}>Pagamentos feitos <span className="tab-count">{invoice_payments.length}</span></button>
+        </div>}>
         {!paymentsReady && <div className="notice bad">Para usar esta página é preciso executar uma vez o ficheiro <strong>supabase/05_faturas_por_pagar.sql</strong> no SQL Editor do Supabase.</div>}
+        {view === 'abertas' && <>
         <div className="filters flat">
           <input className="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Pesquisar fornecedor ou nº do documento…" />
-          {selected.size > 0 && <button className="secondary" onClick={() => setSelected(new Set())}>Limpar seleção</button>}
         </div>
+        <div className="inv-summary">
+          <span>Por pagar <b>{euro(sumBy(all, i => i.valor))}</b></span>
+          <span><b>{all.length}</b> fatura{all.length === 1 ? '' : 's'}</span>
+          <span><b>{groups.length}</b> fornecedor{groups.length === 1 ? '' : 'es'}</span>
+        </div>
+        {groups.length ? (
+          <div className="tablewrap">
+            <table className="mini-table unpaid-table">
+              <thead><tr><th /><th>Data</th><th>Documento</th><th>Descrição</th><th className="money">Valor</th></tr></thead>
+              {groups.map(g => {
+                const ids = g.faturas.map(i => i.id)
+                const allOn = ids.every(id => selected.has(id))
+                return (
+                  <tbody key={g.nome}>
+                    <tr className="group-row" onClick={() => toggle(ids)}>
+                      <td><input type="checkbox" checked={allOn} onChange={() => toggle(ids)} onClick={e => e.stopPropagation()} aria-label={`Selecionar todas de ${g.nome}`} /></td>
+                      <td colSpan={3}><strong>{g.nome}</strong> <span className="muted small">· {g.faturas.length} fatura{g.faturas.length === 1 ? '' : 's'}{g.semValor ? ` · ${g.semValor} sem valor` : ''}</span></td>
+                      <td className="money"><strong>{euro(g.total)}</strong></td>
+                    </tr>
+                    {g.faturas.map(i => (
+                      <tr key={i.id} className={selected.has(i.id) ? 'row-selected' : ''}>
+                        <td><input type="checkbox" checked={selected.has(i.id)} onChange={() => toggle([i.id])} aria-label="Selecionar fatura" /></td>
+                        <td>{formatDate(i.data)}</td>
+                        <td><Link to={`/faturas/${i.id}`}>{i.documento || 'Abrir'}</Link></td>
+                        <td className="wrap">{i.descricao}{propertiesById.get(i.imovel_id) && <span className="muted small"> · {propertiesById.get(i.imovel_id)}</span>}</td>
+                        <td className="money">{i.valor == null ? <span className="muted">sem valor</span> : euro(i.valor)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                )
+              })}
+            </table>
+          </div>
+        ) : <div className="emptybox">{q ? 'Nenhuma fatura por pagar para esta pesquisa.' : 'Não há faturas por pagar.'}</div>}
+        </>}
       </Panel>
-      <div className="grid3">
-        <Kpi color="orange" icon="🕓" label="Por liquidar" value={euro(sumBy(all, i => i.valor))} note={`${all.length} fatura(s)`} />
-        <Kpi color="blue" icon="▧" label="Fornecedores" value={groups.length} note="Com faturas por pagar" />
-        <Kpi color="purple" icon="✓" label="Selecionadas" value={euro(chosenTotal)} note={`${chosen.length} fatura(s)`} />
-      </div>
 
-      {groups.length ? groups.map(g => {
-        const ids = g.faturas.map(i => i.id)
-        const allOn = ids.every(id => selected.has(id))
-        return (
-          <Panel key={g.nome} title={g.nome} hint={`${g.faturas.length} fatura(s) · ${euro(g.total)}${g.semValor ? ` · ${g.semValor} sem valor` : ''}`}
-            actions={<button className="secondary" onClick={() => toggle(ids)}>{allOn ? 'Desmarcar todas' : 'Selecionar todas'}</button>}>
-            <div className="tablewrap">
-              <table className="mini-table">
-                <thead><tr><th /><th>Data</th><th>Documento</th><th>Descrição</th><th>Imóvel</th><th>Estado</th><th className="money">Valor</th></tr></thead>
-                <tbody>{g.faturas.map(i => (
-                  <tr key={i.id} className={selected.has(i.id) ? 'row-selected' : ''}>
-                    <td><input type="checkbox" checked={selected.has(i.id)} onChange={() => toggle([i.id])} aria-label="Selecionar fatura" /></td>
-                    <td>{formatDate(i.data)}</td>
-                    <td><Link to={`/faturas/${i.id}`}>{i.documento || 'Abrir'}</Link></td>
-                    <td className="wrap">{i.descricao}</td>
-                    <td>{propertiesById.get(i.imovel_id) || '—'}</td>
-                    <td>{i.estado}</td>
-                    <td className="money">{i.valor == null ? <span className="muted">sem valor</span> : euro(i.valor)}</td>
-                  </tr>
-                ))}</tbody>
-              </table>
-            </div>
-          </Panel>
-        )
-      }) : <Panel><div className="emptybox">{q ? 'Nenhuma fatura por pagar para esta pesquisa.' : 'Não há faturas por liquidar.'}</div></Panel>}
-
-      {chosen.length > 0 && (
+      {view === 'abertas' && chosen.length > 0 && (
         <div className="pay-bar">
-          <span><strong>{chosen.length}</strong> fatura(s) selecionada(s) · <strong>{euro(chosenTotal)}</strong></span>
-          <button className="secondary" onClick={() => setSummary(true)}>Resumo para o fornecedor</button>
-          <button className="primary" disabled={!paymentsReady} onClick={() => setPaying(true)}>Liquidar selecionadas</button>
+          <span><strong>{chosen.length}</strong> selecionada{chosen.length === 1 ? '' : 's'} · <strong>{euro(chosenTotal)}</strong></span>
+          <div className="actions">
+            <button className="link-button" onClick={() => setSelected(new Set())}>Limpar</button>
+            <button className="secondary" onClick={() => setSummary(true)}>Resumo para o fornecedor</button>
+            <button className="primary" disabled={!paymentsReady} onClick={() => setPaying(true)}>Liquidar</button>
+          </div>
         </div>
       )}
-
-      <Panel title="Pagamentos registados" hint="Cada pagamento junta uma ou mais faturas: carrega no número de faturas para ver quais. Anular volta a pô-las por pagar.">
+      {view === 'pagas' && (
+      <Panel title="Pagamentos feitos" hint="Carrega no número de faturas para ver quais. Anular volta a pô-las por pagar.">
         {invoice_payments.length ? (
           <div className="tablewrap">
             <table className="mini-table">
@@ -142,6 +154,7 @@ export default function PorLiquidar() {
           </div>
         ) : <Empty>Ainda não há pagamentos registados.</Empty>}
       </Panel>
+      )}
 
       {summary && <SummaryModal invoices={chosen} onClose={() => setSummary(false)} />}
       {paying && <PayModal invoices={chosen} total={chosenTotal} transactions={bank_transactions} payments={invoice_payments} allInvoices={invoices}
