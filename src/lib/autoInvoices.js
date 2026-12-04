@@ -95,22 +95,38 @@ export function mentionsSupplier(fornecedor, descricao) {
 
 // Faturas do email gravadas como débito direto: o débito no banco pode vir semanas depois da fatura.
 export const isDirectDebit = i => /Paga por débito direto/.test(i.observacoes || '')
-export const canAutoMatch = i => (i.origem === 'rececao' || isDirectDebit(i)) && !i.bank_transaction_id && !i.payment_id && i.pagamento !== 'Por pagar'
+// Faturas que vieram do email (gravadas da fila ou com o PDF do email junto a uma foto da receção).
+export const fromEmail = i => /Recebida por email|Ficheiro do email junto/.test(i.observacoes || '')
+export const canAutoMatch = i => (i.origem === 'rececao' || isDirectDebit(i) || fromEmail(i)) && !i.bank_transaction_id && !i.payment_id && i.pagamento !== 'Por pagar'
   && i.estado !== 'Rejeitada' && i.valor != null && i.data
+
+// Movimentos que podem ser o pagamento desta fatura (mesmo valor, perto da data, nome do fornecedor no texto).
+const bankCandidates = (inv, transactions) => transactions.filter(t => {
+  if (!sameAmount(Math.abs(Number(t.valor)), Number(inv.valor))) return false
+  const d = daysBetween(inv.data, t.data_mov)
+  if (d < -2 || d > (isDirectDebit(inv) ? 40 : 7)) return false
+  // O valor sozinho não chega (há muitas compras com o mesmo valor): o texto do banco
+  // tem de ter o nome do fornecedor.
+  return mentionsSupplier(inv.fornecedor, t.descricao)
+})
+
+// Pingo Doce do email (Daniel, 2026-12-04): se o extrato da CGD já cobre os dias em que a compra
+// apareceria e não há lá nenhum movimento dela, foi paga em numerário.
+export const NUMERARIO_SEM_EXTRATO = /PINGO DOCE/
+const DIAS_EXTRATO = 7
+export function paidInCashInstead(inv, transactions, lastBankDate) {
+  if (!lastBankDate || !fromEmail(inv) || !canAutoMatch(inv) || inv.pagamento !== 'CGD' || isDirectDebit(inv)) return false
+  if (!NUMERARIO_SEM_EXTRATO.test(supplierKey(inv.fornecedor))) return false
+  if (daysBetween(inv.data, lastBankDate) < DIAS_EXTRATO) return false
+  return bankCandidates(inv, transactions).length === 0
+}
 
 // Pares fatura ↔ movimento sem ambiguidade. used: ids de movimentos já ligados a outra coisa.
 export function matchInvoicesToBank(invoices, transactions, used = new Set()) {
   const free = transactions.filter(t => !used.has(t.id))
   const options = new Map()
   for (const inv of invoices.filter(canAutoMatch)) {
-    const cands = free.filter(t => {
-      if (!sameAmount(Math.abs(Number(t.valor)), Number(inv.valor))) return false
-      const d = daysBetween(inv.data, t.data_mov)
-      if (d < -2 || d > (isDirectDebit(inv) ? 40 : 7)) return false
-      // O valor sozinho não chega (há muitas compras com o mesmo valor): o texto do banco
-      // tem de ter o nome do fornecedor.
-      return mentionsSupplier(inv.fornecedor, t.descricao)
-    })
+    const cands = bankCandidates(inv, free)
     if (cands.length === 1) options.set(inv.id, cands[0].id)
   }
   const perTx = new Map()
@@ -144,6 +160,12 @@ export function planAutoUpdates({ invoices, transactions, categories, payments =
     const tx = txById.get(txId)
     const cat = categoryOf.get(invoiceId)
     if (cat && !isUnclassified(cat, categoriesById) && isUnclassified(tx.categoria_id, categoriesById)) txPatches.set(txId, { categoria_id: cat })
+  }
+  const lastBankDate = transactions.reduce((m, t) => (t.data_mov && t.data_mov > m ? t.data_mov : m), '')
+  for (const inv of invoices) {
+    if (invoicePatches.get(inv.id)?.bank_transaction_id || !paidInCashInstead(inv, transactions, lastBankDate)) continue
+    const nota = `Sem movimento no extrato da CGD: passou a numerário (${now.slice(0, 10)}).`
+    patch(inv.id, { pagamento: 'Numerário', observacoes: [String(inv.observacoes || '').trim(), nota].filter(Boolean).join('\n') })
   }
   return {
     invoices: [...invoicePatches].map(([id, p]) => ({ id, patch: p })),

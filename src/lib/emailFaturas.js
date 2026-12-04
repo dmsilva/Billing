@@ -24,9 +24,21 @@ export function rowToFile(row) {
   return file
 }
 
-// Pesquisa no Gmail: emails com anexo que falam de fatura/recibo e ainda não foram enviados para a app.
+// Contabilista que envia os recibos de vencimento para contabilidade@chaletdavila.com.
+export const CONTABILISTA = 'agp.facontima@gmail.com'
+
+// Recibos de vencimento do contabilista (PDF "Lst_AAAAMMDD_…"): não são faturas, vão para "Salários para o banco".
+export function isReciboVencimento(row) {
+  const nome = String(row?.nome_ficheiro || '')
+  if (/^Lst_\d{8}_/i.test(nome)) return true
+  const de = String(row?.remetente || '').toLowerCase()
+  return de.includes(CONTABILISTA) && /recibo/i.test(String(row?.assunto || '')) && /\.pdf$/i.test(nome)
+}
+
+// Pesquisa no Gmail: emails com anexo que falam de fatura/recibo (ou vêm do contabilista)
+// e ainda não foram enviados para a app.
 export function gmailQuery(dias = 30) {
-  return `has:attachment -from:me -label:"${LABEL}" newer_than:${Math.max(1, Math.round(dias))}d {fatura faturas factura facturas fatura-recibo invoice recibo}`
+  return `has:attachment -from:me -label:"${LABEL}" newer_than:${Math.max(1, Math.round(dias))}d {fatura faturas factura facturas fatura-recibo invoice recibo recibos from:${CONTABILISTA}}`
 }
 export const LABEL = 'Fatura Chalet'
 

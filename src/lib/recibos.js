@@ -180,3 +180,28 @@ export async function preencherFolhaBanco(buffer, recibos, mes) {
     semLinha,
   }
 }
+
+// Recibos que chegaram por email, vários PDFs por mês. O contabilista corrige os errados e volta a
+// enviar só esses: o recibo mais recente de cada trabalhador substitui os anteriores (Daniel, 2026-12-04).
+// lotes: [{ ficheiro, recebido, recibos, ano, mes }] (um por PDF). Devolve um grupo por mês, o mais recente primeiro.
+export function juntarRecibos(lotes) {
+  const ordem = [...lotes].filter(l => l?.mes && l.recibos?.length)
+    .sort((a, b) => String(a.recebido || '').localeCompare(String(b.recebido || '')) || String(a.ficheiro || '').localeCompare(String(b.ficheiro || '')))
+  const meses = new Map()
+  for (const lote of ordem) {
+    const k = `${lote.ano}-${String(lote.mes).padStart(2, '0')}`
+    const g = meses.get(k) || { ano: lote.ano, mes: lote.mes, porPessoa: new Map(), ficheiros: [], substituidos: [] }
+    meses.set(k, g)
+    g.ficheiros.push(lote.ficheiro)
+    for (const r of lote.recibos) {
+      const chave = r.codigo != null ? `c${r.codigo}` : `n${norm(r.nome)}`
+      const antes = g.porPessoa.get(chave)
+      if (antes) g.substituidos.push({ nome: r.nome, antes: antes.ficheiro, depois: lote.ficheiro, pagoAntes: antes.recibo.pago, pagoDepois: r.pago })
+      g.porPessoa.set(chave, { recibo: r, ficheiro: lote.ficheiro })
+    }
+  }
+  return [...meses.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([, g]) => ({
+    ano: g.ano, mes: g.mes, ficheiros: g.ficheiros, substituidos: g.substituidos,
+    recibos: [...g.porPessoa.values()].map(v => v.recibo),
+  }))
+}
