@@ -26,19 +26,21 @@ export default function AutoConferencia() {
     ;(async () => {
       let conferidas = 0
       let classificadas = 0
+      let numerario = 0
       for (const { id, patch } of plan.invoices) {
         const { data, error } = await supabase.from('invoices').update(patch).eq('id', id).select(INVOICE_SELECT)
         if (error || !data?.length) continue
         upsertLocal('invoices', data)
         if (patch.bank_transaction_id) conferidas++
         if (patch.categoria_id) classificadas++
+        if (patch.pagamento === 'Numerário') numerario++
       }
       for (const { id, patch } of plan.transactions) {
         const { data, error } = await supabase.from('bank_transactions').update(patch).eq('id', id).select()
         if (!error && data?.length) upsertLocal('bank_transactions', data)
       }
       running.current = false
-      const parts = [conferidas && `${conferidas} fatura${conferidas === 1 ? '' : 's'} conferida${conferidas === 1 ? '' : 's'} com o extrato`, classificadas && `${classificadas} classificada${classificadas === 1 ? '' : 's'} automaticamente`].filter(Boolean)
+      const parts = [conferidas && `${conferidas} fatura${conferidas === 1 ? '' : 's'} conferida${conferidas === 1 ? '' : 's'} com o extrato`, classificadas && `${classificadas} classificada${classificadas === 1 ? '' : 's'} automaticamente`, numerario && `${numerario} fatura${numerario === 1 ? '' : 's'} do Pingo Doce sem movimento na CGD ${numerario === 1 ? 'passou' : 'passaram'} a numerário`].filter(Boolean)
       if (parts.length) toast(`${parts.join(' · ')}.`)
     })()
   }, [loading, profile, user, invoices, bank_transactions, categories, invoice_payments, regras_fornecedor, upsertLocal, toast])

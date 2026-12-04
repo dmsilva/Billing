@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Empty, Panel, useToast } from '../components/ui'
 import { lerOrdenados, MESES, nomeMes } from '../lib/ordenados'
-import { aPagar, casarFolhaBanco, conferirRecibos, gerarFolhaBanco, lerRecibos, tsvBanco } from '../lib/recibos'
+import { aPagar, casarFolhaBanco, conferirRecibos, gerarFolhaBanco, juntarRecibos, lerRecibos, tsvBanco } from '../lib/recibos'
+import { isReciboVencimento, rowToFile } from '../lib/emailFaturas'
 import { euro, parseMoney, sum } from '../lib/money'
 import { supabase } from '../supabase'
 import { dataHora, deBase64, descarregar, paraBase64, XLSX_TYPE } from '../lib/ficheiros'
@@ -33,6 +34,7 @@ export default function SalariosBanco() {
   const [guardado, setGuardado] = useState(null)
   const [descontosSemPessoa, setDescontosSemPessoa] = useState([])
   const [busy, setBusy] = useState(false)
+  const [doEmail, setDoEmail] = useState('')
 
   useEffect(() => {
     if (!pdf) return
@@ -123,12 +125,18 @@ export default function SalariosBanco() {
     <>
       <Panel title="Salários para o banco" hint="Envia o PDF dos recibos do contabilista e o Excel dos ordenados (com a folha Ordenados_Chalet). Preenchemos o valor a pagar a cada pessoa e o mês. Podes retirar pessoas ou mudar valores antes de descarregar. Se o PDF só tiver alguns recibos, o ficheiro leva só essas pessoas. Se juntares o horário, também conferimos os feriados, as noites e as faltas.">
         <div className="actions">
-          <label className="file-button"><input type="file" accept=".pdf" onChange={e => { if (e.target.files[0]) { setPdf(e.target.files[0]); setLidos(null); setCasado(null); setPagamentos([]); setConferencia(null) } }} />{pdf ? `Recibos: ${pdf.name}` : '1. Escolher o PDF dos recibos'}</label>
+          <label className="file-button"><input type="file" accept=".pdf" onChange={e => { if (e.target.files[0]) { setPdf(e.target.files[0]); setDoEmail(''); setLidos(null); setCasado(null); setPagamentos([]); setConferencia(null) } }} />{pdf ? `Recibos: ${pdf.name}` : doEmail ? `Recibos do email: ${doEmail}` : '1. Escolher o PDF dos recibos'}</label>
           <label className="file-button"><input type="file" accept=".xlsx" onChange={e => { if (e.target.files[0]) { setOrdenados(e.target.files[0]); setCasado(null); setPagamentos([]); setConferencia(null) } }} />{ordenados ? `Ordenados: ${ordenados.name}` : '2. Escolher o Excel dos ordenados'}</label>
           <label className="file-button"><input type="file" accept=".xlsx" onChange={e => { if (e.target.files[0]) { setHorario(e.target.files[0]); setConferencia(null) } }} />{horario ? `Horário: ${horario.name}` : '3. Horário (opcional, para conferir)'}</label>
         </div>
         {lidos && !lidos.mes && <div className="notice bad">Não encontrei a data dos recibos no PDF.</div>}
       </Panel>
+      <RecibosDoEmail usado={doEmail} onUsar={g => {
+        setPdf(null)
+        setDoEmail(nomeMes(g.ano, g.mes))
+        setLidos({ recibos: g.recibos, ano: g.ano, mes: g.mes })
+        setCasado(null); setPagamentos([]); setConferencia(null)
+      }} />
       {lidos?.mes && (
         <Panel title={`Recibos de ${nomeMes(lidos.ano, lidos.mes)}`} hint={`${lidos.recibos.length === 1 ? '1 recibo' : `${lidos.recibos.length} recibos`} no PDF. Desmarca quem não queres pagar agora; podes também escrever outro valor.`}
           actions={casado && <>
@@ -172,6 +180,67 @@ export default function SalariosBanco() {
       )}
       <Historico />
     </>
+  )
+}
+
+// Recibos que o contabilista mandou para contabilidade@ (chegam pela fila "Faturas do email").
+// Junta os PDFs de cada mês: o recibo mais recente de cada pessoa substitui os anteriores.
+function RecibosDoEmail({ usado, onUsar }) {
+  const [estado, setEstado] = useState('a ler')
+  const [grupos, setGrupos] = useState([])
+  const [falhas, setFalhas] = useState([])
+
+  useEffect(() => {
+    let ativo = true
+    ;(async () => {
+      const desde = new Date(Date.now() - 120 * 86400000).toISOString()
+      const { data, error } = await supabase.from('email_faturas').select('id, nome_ficheiro, remetente, assunto, recebido_em')
+        .gte('recebido_em', desde).order('recebido_em', { ascending: false }).limit(500)
+      if (!ativo) return
+      if (error) return setEstado('sem fila')
+      const ids = (data || []).filter(isReciboVencimento).map(r => r.id)
+      if (!ids.length) { setGrupos([]); return setEstado('pronto') }
+      const { data: pdfs, error: e2 } = await supabase.from('email_faturas').select('id, nome_ficheiro, mime, conteudo_b64, remetente, assunto, recebido_em').in('id', ids)
+      if (!ativo) return
+      if (e2) return setEstado('sem fila')
+      const lotes = []
+      const erros = []
+      for (const r of pdfs || []) {
+        try { lotes.push({ ficheiro: r.nome_ficheiro, recebido: r.recebido_em, ...(await lerRecibos(rowToFile(r))) }) } catch { erros.push(r.nome_ficheiro) }
+      }
+      if (!ativo) return
+      setGrupos(juntarRecibos(lotes))
+      setFalhas(erros)
+      setEstado('pronto')
+    })()
+    return () => { ativo = false }
+  }, [])
+
+  if (estado === 'sem fila') return null
+  return (
+    <Panel title="Recibos que chegaram por email" hint="Os PDFs de recibos que o contabilista envia para contabilidade@chaletdavila.com (últimos 4 meses). Quando ele reenvia recibos corrigidos, ficam os mais recentes de cada pessoa e os anteriores deixam de contar.">
+      {estado === 'a ler' ? <div className="notice">A ler os recibos do email…</div> : !grupos.length ? (
+        <div className="empty">Ainda não chegaram recibos por email.</div>
+      ) : grupos.map(g => {
+        const nome = nomeMes(g.ano, g.mes)
+        return (
+          <div key={`${g.ano}-${g.mes}`} className="notice" style={{ marginBottom: 8 }}>
+            <div className="actions" style={{ justifyContent: 'space-between' }}>
+              <span><strong>{nome}</strong> · {g.recibos.length === 1 ? '1 recibo' : `${g.recibos.length} recibos`} · {g.ficheiros.length === 1 ? '1 PDF' : `${g.ficheiros.length} PDFs`}</span>
+              <button type="button" className={usado === nome ? 'secondary' : 'primary'} onClick={() => onUsar(g)}>{usado === nome ? '✓ Em uso' : 'Usar estes recibos'}</button>
+            </div>
+            {g.substituidos.length > 0 && (
+              <ul className="small" style={{ margin: '6px 0 0' }}>
+                {g.substituidos.map((s, i) => (
+                  <li key={i}>{s.nome}: recibo corrigido ({s.depois}) substitui o anterior ({s.antes}){s.pagoAntes !== s.pagoDepois && s.pagoDepois != null ? ` · líquido ${euro(s.pagoAntes ?? 0)} → ${euro(s.pagoDepois)}` : ''}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )
+      })}
+      {falhas.length > 0 && <div className="notice warn">Não consegui ler: {falhas.join(', ')}.</div>}
+    </Panel>
   )
 }
 

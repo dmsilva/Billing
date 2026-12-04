@@ -24,9 +24,31 @@ export function rowToFile(row) {
   return file
 }
 
-// Pesquisa no Gmail: emails com anexo que falam de fatura/recibo e ainda não foram enviados para a app.
+// Contabilista que envia os recibos de vencimento para contabilidade@chaletdavila.com.
+export const CONTABILISTA = 'agp.facontima@gmail.com'
+
+// Recibos de vencimento do contabilista (PDF "Lst_AAAAMMDD_…"): não são faturas, vão para "Salários para o banco".
+export function isReciboVencimento(row) {
+  const nome = String(row?.nome_ficheiro || '')
+  if (/^Lst_\d{8}_/i.test(nome)) return true
+  const de = String(row?.remetente || '').toLowerCase()
+  return de.includes(CONTABILISTA) && /recibo/i.test(String(row?.assunto || '')) && /\.pdf$/i.test(nome)
+}
+
+// Pagamento ao "tratar automaticamente": gás, luz e telefone vão por débito direto na CGD (Daniel, 2026-11-05);
+// Pingo Doce é cartão na CGD (sem movimento no extrato passa depois a numerário). Os outros: o que a fatura disser,
+// e se não disser, a fatura fica aberta para escolheres.
+export function pagamentoAutomatico(remetente) {
+  const de = String(remetente || '').toUpperCase()
+  if (/\bCUR\b|CURGASNATURAL|GAS ?NATURAL|GÁS ?NATURAL|VODAFONE|ENDESA|\bEDP\b/.test(de)) return 'CGD'
+  if (/PINGO ?DOCE/.test(de)) return 'CGD-cartao'
+  return ''
+}
+
+// Pesquisa no Gmail: emails com anexo que falam de fatura/recibo (ou vêm do contabilista)
+// e ainda não foram enviados para a app.
 export function gmailQuery(dias = 30) {
-  return `has:attachment -from:me -label:"${LABEL}" newer_than:${Math.max(1, Math.round(dias))}d {fatura faturas factura facturas fatura-recibo invoice recibo}`
+  return `has:attachment -from:me -label:"${LABEL}" newer_than:${Math.max(1, Math.round(dias))}d {fatura faturas factura facturas fatura-recibo invoice recibo recibos from:${CONTABILISTA}}`
 }
 export const LABEL = 'Fatura Chalet'
 

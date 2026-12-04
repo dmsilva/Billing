@@ -4,12 +4,12 @@ import { supabase, localMode } from '../supabase'
 import { Panel, useToast, ConfirmButton } from '../components/ui'
 import { EMAIL_SAVED_EVENT, openDroppedInvoices } from '../components/ArrastarFaturas'
 import { EMAIL_QUEUE_EVENT } from '../components/Layout'
-import { EMAIL_SELECT, base64ToBytes, buildAppsScript, rowToFile, senderName } from '../lib/emailFaturas'
+import { EMAIL_SELECT, base64ToBytes, buildAppsScript, isReciboVencimento, pagamentoAutomatico, rowToFile, senderName } from '../lib/emailFaturas'
 import ImprimirFaturas from '../components/ImprimirFaturas'
 import { formatDate } from '../lib/dates'
 
 const kb = n => (n ? `${Math.max(1, Math.round(n / 1024))} KB` : '')
-const VIEWS = { pendente: 'Por tratar', gravada: 'Gravadas', ignorada: 'Ignoradas' }
+const VIEWS = { pendente: 'Por tratar', gravada: 'Gravadas', ignorada: 'Ignoradas', recibos: 'Recibos de vencimento' }
 
 // Faturas que chegam ao email: o programa do Gmail põe-nas nesta fila e daqui abrem no ecrã de revisão.
 export default function FaturasEmail() {
@@ -38,8 +38,11 @@ export default function FaturasEmail() {
     return () => window.removeEventListener(EMAIL_SAVED_EVENT, onSaved)
   }, [load])
 
-  const counts = useMemo(() => Object.fromEntries(Object.keys(VIEWS).map(k => [k, (rows || []).filter(r => r.estado === k).length])), [rows])
-  const list = (rows || []).filter(r => r.estado === view)
+  // Os recibos de vencimento do contabilista não são faturas: têm separador próprio e usam-se em "Ficheiro para o banco".
+  const recibos = useMemo(() => (rows || []).filter(isReciboVencimento), [rows])
+  const faturas = useMemo(() => (rows || []).filter(r => !isReciboVencimento(r)), [rows])
+  const counts = useMemo(() => ({ ...Object.fromEntries(Object.keys(VIEWS).map(k => [k, faturas.filter(r => r.estado === k).length])), recibos: recibos.length }), [faturas, recibos])
+  const list = view === 'recibos' ? recibos : faturas.filter(r => r.estado === view)
   const chosen = list.filter(r => sel.has(r.id))
   // Atalhos para escolher de uma vez todas as do mesmo remetente (ex.: todas as da CUR).
   const senders = useMemo(() => {
@@ -49,15 +52,15 @@ export default function FaturasEmail() {
   }, [list])
   const toggle = (ids, on) => setSel(cur => { const n = new Set(cur); for (const id of ids) (on ? n.add(id) : n.delete(id)); return n })
 
-  async function review(ids, gravarSozinha = false) {
-    if (ids.length > 20) { toast('Escolhe até 20 de cada vez.', 'bad'); return }
+  async function review(ids, gravarSozinha = false, auto = false) {
+    if (ids.length > 100) { toast('Escolhe até 100 de cada vez.', 'bad'); return }
     setBusy(true)
     const { data, error } = await supabase.from('email_faturas').select('id, nome_ficheiro, mime, conteudo_b64, remetente, assunto').in('id', ids)
     setBusy(false)
     if (error) return toast(`Não foi possível abrir: ${error.message}`, 'bad')
     const byId = new Map((data || []).map(r => [r.id, r]))
     const files = ids.map(id => byId.get(id)).filter(Boolean).map(rowToFile)
-    for (const f of files) Object.assign(f.emailFatura, { pagamento: pagamento || null, gravarSozinha })
+    for (const f of files) Object.assign(f.emailFatura, { pagamento: (auto ? pagamentoAutomatico(f.emailFatura.remetente) : pagamento) || null, gravarSozinha })
     openDroppedInvoices(files)
     setSel(new Set())
   }
@@ -107,6 +110,14 @@ export default function FaturasEmail() {
           <span style={{ flex: 1 }} />
           <button type="button" className="secondary" onClick={load}>↻ Atualizar</button>
         </div>
+        {view === 'pendente' && list.length > 0 && (
+          <div className="notice" style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+            <span style={{ flex: 1, minWidth: 220 }}>Tratar tudo de uma vez: grava as faturas novas e completas, junta o PDF às que a receção já registou, põe em Ignoradas as que não têm o NIF da empresa. Só ficam abertas para rever as que tiverem dúvidas.</span>
+            <button type="button" className="primary" disabled={busy} onClick={() => review(list.slice(0, 100).map(r => r.id), true, true)}>
+              {busy ? 'A abrir…' : `⚡ Tratar ${Math.min(list.length, 100)} automaticamente`}
+            </button>
+          </div>
+        )}
         {list.length > 0 && (
           <div className="email-bulk">
             <div className="email-chips">
@@ -140,6 +151,7 @@ export default function FaturasEmail() {
             {view === 'pendente' && <div className="small muted">Ao gravar, a aplicação lê cada fatura e: grava as completas e novas; se a fatura já estava registada (ex.: foto da receção), junta-lhe o PDF do email e lê os produtos a partir dele; as que não têm o NIF da empresa vão para Ignoradas. As que tiverem dúvidas ficam abertas para veres.</div>}
           </div>
         )}
+        {view === 'recibos' && <div className="notice">Recibos de vencimento do contabilista. Não entram como faturas: abrem em <Link to="/salarios-banco">Ficheiro para o banco</Link>, onde os recibos corrigidos que ele reenvia substituem os anteriores da mesma pessoa.</div>}
         {rows === null ? <div className="notice">A carregar…</div> : !list.length ? (
           <div className="empty">{view === 'pendente' ? 'Não há faturas do email por tratar.' : 'Nada aqui.'}</div>
         ) : (
@@ -154,12 +166,14 @@ export default function FaturasEmail() {
                   <td>{r.assunto}</td>
                   <td><button type="button" className="link-btn" onClick={() => open(r)}>{r.nome_ficheiro}</button> <span className="small muted">{kb(r.tamanho)}</span></td>
                   <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>
+                    {view === 'recibos' ? <Link to="/salarios-banco">Usar em Ficheiro para o banco</Link> : <>
                     {r.estado === 'pendente' && <>
                       <button type="button" className="primary" disabled={busy} onClick={() => review([r.id])}>Rever</button>{' '}
                       <button type="button" className="secondary" onClick={() => setEstado(r, 'ignorada')}>Ignorar</button>
                     </>}
                     {r.estado === 'gravada' && r.invoice_id && <Link to={`/faturas/${r.invoice_id}`}>Abrir fatura</Link>}
                     {r.estado !== 'pendente' && <> <button type="button" className="link-btn" onClick={() => setEstado(r, 'pendente')}>Voltar a pôr por tratar</button></>}
+                    </>}
                   </td>
                 </tr>
               ))}
