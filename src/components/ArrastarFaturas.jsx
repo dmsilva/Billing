@@ -7,6 +7,7 @@ import { ACCEPTED, uploadInvoiceFile, validateFile } from '../data/files'
 import { readInvoiceFiles, saveReadLines } from '../data/invoiceReading'
 import { scanInvoiceQr } from '../data/qrScan'
 import { EMPRESA_NIFS, buildDraft, clienteEmpresa, draftToInvoice, findInvoiceDuplicates } from '../lib/invoiceDrop'
+import { NUMERARIO_SEM_EXTRATO, supplierKey } from '../lib/autoInvoices'
 import { fileType } from '../lib/invoiceReading'
 import { formatDate, todayIso } from '../lib/dates'
 import { euro, parseMoney } from '../lib/money'
@@ -59,7 +60,8 @@ export default function ArrastarFaturas({ dropAnywhere = true }) {
       // A regra do fornecedor (ex.: Grão de Trigo por pagar) ganha à escolha geral da página.
       if (em.pagamento && !draft.regraPagamento) {
         draft.pagamento = em.pagamento === 'CGD-cartao' ? 'CGD' : em.pagamento
-        draft.debitoDireto = em.pagamento === 'CGD'
+        // Pingo Doce paga-se com cartão (ou em numerário), nunca por débito direto.
+        draft.debitoDireto = em.pagamento === 'CGD' && !NUMERARIO_SEM_EXTRATO.test(supplierKey(draft.fornecedor))
       }
       // Só interessam as faturas passadas à empresa (o Daniel também recebe faturas pessoais).
       draft.clienteEmpresa = clienteEmpresa(draft)

@@ -10,6 +10,7 @@ import { deveImportarAuto, importarCaixasApp } from '../data/caixasApp'
 
 export const EMAIL_QUEUE_EVENT = 'fatura-chalet:fila-email-mudou'
 import { isUnpaid } from '../lib/finance'
+import { isReciboVencimento } from '../lib/emailFaturas'
 
 // Menu: cada entrada é uma página; as que têm vários separadores mostram-nos por baixo do título.
 export const PAGES = [
@@ -95,8 +96,8 @@ function useEmailPending(enabled) {
     if (!enabled || !supabase) return
     let alive = true
     const load = async () => {
-      const { data, error } = await supabase.from('email_faturas').select('id').eq('estado', 'pendente').limit(500)
-      if (alive) setN(error ? 0 : (data || []).length)
+      const { data, error } = await supabase.from('email_faturas').select('id, nome_ficheiro, remetente, assunto').eq('estado', 'pendente').limit(500)
+      if (alive) setN(error ? 0 : (data || []).filter(r => !isReciboVencimento(r)).length)
     }
     load()
     const t = setInterval(load, 5 * 60 * 1000)
