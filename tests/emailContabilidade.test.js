@@ -74,5 +74,7 @@ describe('tratar automaticamente', () => {
     expect(pagamentoAutomatico('apoiocliente@vodafone.pt')).toBe('CGD')
     expect(pagamentoAutomatico('Pingo Doce <faturas@pingodoce.pt>')).toBe('CGD-cartao')
     expect(pagamentoAutomatico('Makro <x@makro.pt>')).toBe('')
+    expect(pagamentoAutomatico('CUR <faturas@cur.pt>')).toBe('CGD')
+    expect(pagamentoAutomatico('Securitas <x@securitas.pt>')).toBe('')
   })
 })

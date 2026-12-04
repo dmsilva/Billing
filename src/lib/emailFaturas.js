@@ -40,7 +40,7 @@ export function isReciboVencimento(row) {
 // e se não disser, a fatura fica aberta para escolheres.
 export function pagamentoAutomatico(remetente) {
   const de = String(remetente || '').toUpperCase()
-  if (/\\bCUR\\b|CURGASNATURAL|GAS ?NATURAL|GÁS ?NATURAL|VODAFONE|ENDESA|\bEDP\b/.test(de)) return 'CGD'
+  if (/\bCUR\b|CURGASNATURAL|GAS ?NATURAL|GÁS ?NATURAL|VODAFONE|ENDESA|\bEDP\b/.test(de)) return 'CGD'
   if (/PINGO ?DOCE/.test(de)) return 'CGD-cartao'
   return ''
 }
