@@ -54,6 +54,13 @@ export async function readInvoice({ supabase, anthropic, token, body, model = 'c
   const { blocks, error } = contentBlocks(body?.files)
   if (error) return json(400, { error })
 
+  const r = await lerComClaude({ supabase, anthropic, blocks, model })
+  if (r.error) return json(r.status, { error: r.error })
+  return json(200, { leitura: r.leitura })
+}
+
+// Leitura em si (também usada pela função que trata sozinha a fila do email). Devolve { leitura } ou { error, status }.
+export async function lerComClaude({ supabase, anthropic, blocks, model = 'claude-opus-5-5' }) {
   // Nomes de artigos já usados (só existe depois do supabase/11_artigos_faturas.sql).
   let artigos = []
   try {
@@ -71,17 +78,17 @@ export async function readInvoice({ supabase, anthropic, token, body, model = 'c
     })
   } catch (err) {
     console.error('ler-fatura: erro da Anthropic', err?.status, err?.message)
-    return json(502, { error: friendlyClaudeError(err) })
+    return { status: 502, error: friendlyClaudeError(err) }
   }
   const text = msg.content.find(b => b.type === 'text')?.text
   if (msg.stop_reason !== 'end_turn' || !text) {
     console.error('ler-fatura: sem resposta utilizável', msg.stop_reason)
-    return json(422, { error: 'Não foi possível ler esta fatura.' })
+    return { status: 422, error: 'Não foi possível ler esta fatura.' }
   }
   try {
-    return json(200, { leitura: normalizeReading(JSON.parse(text)) })
+    return { leitura: normalizeReading(JSON.parse(text)) }
   } catch {
-    return json(422, { error: 'Não foi possível ler esta fatura.' })
+    return { status: 422, error: 'Não foi possível ler esta fatura.' }
   }
 }
 
