@@ -6,7 +6,7 @@ import { supabase } from '../supabase'
 import { ACCEPTED, uploadInvoiceFile, validateFile } from '../data/files'
 import { readInvoiceFiles, saveReadLines } from '../data/invoiceReading'
 import { scanInvoiceQr } from '../data/qrScan'
-import { EMPRESA_NIFS, buildDraft, clienteEmpresa, draftToInvoice, findInvoiceDuplicates } from '../lib/invoiceDrop'
+import { EMPRESA_NIFS, buildDraft, clienteEmpresa, draftToInvoice, findInvoiceDuplicates, sameInvoice } from '../lib/invoiceDrop'
 import { NUMERARIO_SEM_EXTRATO, supplierKey } from '../lib/autoInvoices'
 import { fileType } from '../lib/invoiceReading'
 import { formatDate, todayIso } from '../lib/dates'
@@ -22,16 +22,6 @@ const FONTE_TITLE = { qr: 'Tirado do código QR da fatura (o mais fiável)', ia:
 // Abre a janela de revisão com ficheiros escolhidos noutro sítio (ex.: botão na página Faturas).
 export const openDroppedInvoices = files => window.dispatchEvent(new CustomEvent(OPEN_EVENT, { detail: [...files] }))
 
-// A fatura registada que é certamente esta: mesmo ATCUD ou nº de documento, ou a única com o
-// mesmo fornecedor, data e valor. Duas ou mais candidatas ficam para escolher à mão.
-export function sameInvoice(dups) {
-  const real = (dups || []).filter(x => !x.invoice.lote)
-  if (real.length !== (dups || []).length) return null
-  const sure = real.filter(x => x.certeza === 'certo')
-  if (sure.length === 1) return sure[0].invoice
-  if (!sure.length && real.length === 1) return real[0].invoice
-  return null
-}
 
 const hasFiles = e => [...(e.dataTransfer?.types || [])].includes('Files')
 

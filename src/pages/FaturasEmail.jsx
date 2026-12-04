@@ -26,7 +26,9 @@ export default function FaturasEmail() {
   const [ligar, setLigar] = useState(false)
 
   const load = useCallback(async () => {
-    const { data, error } = await supabase.from('email_faturas').select(EMAIL_SELECT).order('recebido_em', { ascending: false }).limit(500)
+    // auto_nota só existe depois do supabase/21_email_tratar_sozinha.sql.
+    let { data, error } = await supabase.from('email_faturas').select(`${EMAIL_SELECT}, auto_nota`).order('recebido_em', { ascending: false }).limit(500)
+    if (error) ({ data, error } = await supabase.from('email_faturas').select(EMAIL_SELECT).order('recebido_em', { ascending: false }).limit(500))
     if (error) { setMissing(true); setRows([]); return }
     setMissing(false)
     setRows(data || [])
@@ -102,7 +104,7 @@ export default function FaturasEmail() {
     <>
       <Panel
         title="Faturas recebidas por email"
-        hint="Abre cada uma para rever ou trata todas de uma vez. As que não são faturas, ignora."
+        hint="A aplicação trata a fila sozinha de 15 em 15 minutos. As que ficam aqui tiveram dúvidas (🤖 diz porquê): abre para rever ou ignora."
         actions={<>
           {pend && list.length > 0 && (
             <button type="button" className="primary" disabled={busy} onClick={() => review(list.slice(0, 100).map(r => r.id), true, true)}
@@ -162,7 +164,7 @@ export default function FaturasEmail() {
                   <td><input type="checkbox" aria-label={`Escolher ${r.nome_ficheiro}`} checked={sel.has(r.id)} onChange={e => toggle([r.id], e.target.checked)} /></td>
                   <td className="nowrap">{formatDate(String(r.recebido_em || r.created_at).slice(0, 10))}</td>
                   <td title={r.remetente || ''}><strong>{senderName(r.remetente)}</strong>{r.conta ? <div className="small muted">para {r.conta}</div> : null}</td>
-                  <td className="wrap">{r.assunto}<div className="small"><button type="button" className="link-btn" onClick={() => open(r)}>📎 {r.nome_ficheiro}</button> <span className="muted">{kb(r.tamanho)}</span></div></td>
+                  <td className="wrap">{r.assunto}{r.auto_nota && <div className="small muted">🤖 {r.auto_nota}</div>}<div className="small"><button type="button" className="link-btn" onClick={() => open(r)}>📎 {r.nome_ficheiro}</button> <span className="muted">{kb(r.tamanho)}</span></div></td>
                   <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>
                     {view === 'recibos' ? <Link to="/salarios-banco">Usar no banco</Link> : <>
                     {r.estado === 'pendente' && <>

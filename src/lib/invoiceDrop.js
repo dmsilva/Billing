@@ -128,6 +128,17 @@ export function findInvoiceDuplicates(draft, invoices) {
   return out.sort((a, b) => (a.certeza === 'certo' ? -1 : 1) - (b.certeza === 'certo' ? -1 : 1))
 }
 
+// A fatura registada que é certamente esta: mesmo ATCUD ou nº de documento, ou a única com o
+// mesmo fornecedor, data e valor. Duas ou mais candidatas ficam para escolher à mão.
+export function sameInvoice(dups) {
+  const real = (dups || []).filter(x => !x.invoice.lote)
+  if (real.length !== (dups || []).length) return null
+  const sure = real.filter(x => x.certeza === 'certo')
+  if (sure.length === 1) return sure[0].invoice
+  if (!sure.length && real.length === 1) return real[0].invoice
+  return null
+}
+
 // Linha a gravar em invoices. Devolve { row } ou { error } com a mensagem para mostrar.
 export function draftToInvoice(draft, { userId, now = new Date().toISOString() }) {
   const valor = String(draft.valor || '').trim() ? parseMoney(draft.valor) : null
