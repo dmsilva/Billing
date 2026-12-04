@@ -129,7 +129,7 @@ export function findInvoiceDuplicates(draft, invoices) {
 }
 
 // Linha a gravar em invoices. Devolve { row } ou { error } com a mensagem para mostrar.
-export function draftToInvoice(draft, { userId }) {
+export function draftToInvoice(draft, { userId, now = new Date().toISOString() }) {
   const valor = String(draft.valor || '').trim() ? parseMoney(draft.valor) : null
   if (String(draft.valor || '').trim() && valor === null) return { error: 'O valor não é válido. Usa, por exemplo, 12,30' }
   const iva = String(draft.iva || '').trim() ? parseMoney(draft.iva) : null
@@ -155,7 +155,9 @@ export function draftToInvoice(draft, { userId }) {
       pagamento: draft.pagamento,
       valor,
       iva,
-      estado: 'Por validar',
+      // Já paga (débito direto como a CUR, cartão/CGD, numerário, Airbnb): entra logo validada (Daniel, 2026-12-04).
+      // Só as "Por pagar" ficam por validar.
+      ...(draft.pagamento === 'Por pagar' ? { estado: 'Por validar' } : { estado: 'Validada', validated_by: userId ?? null, validated_at: now }),
       origem: 'manual',
       observacoes: obs,
       submitted_by: userId,
