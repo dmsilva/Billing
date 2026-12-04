@@ -66,3 +66,13 @@ describe('Pingo Doce do email', () => {
     expect(paidInCashInstead(pd({ origem: 'rececao', observacoes: 'Ficheiro do email junto (Pingo Doce).' }), [tx(8, '2026-11-30', 1, 'X')], '2026-11-30')).toBe(true)
   })
 })
+
+describe('tratar automaticamente', () => {
+  it('pagamento por remetente', async () => {
+    const { pagamentoAutomatico } = await import('../src/lib/emailFaturas.js')
+    expect(pagamentoAutomatico('CUR Gás Natural <no-reply@fe.curgasnatural.pt>')).toBe('CGD')
+    expect(pagamentoAutomatico('apoiocliente@vodafone.pt')).toBe('CGD')
+    expect(pagamentoAutomatico('Pingo Doce <faturas@pingodoce.pt>')).toBe('CGD-cartao')
+    expect(pagamentoAutomatico('Makro <x@makro.pt>')).toBe('')
+  })
+})

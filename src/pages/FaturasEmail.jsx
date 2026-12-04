@@ -4,7 +4,7 @@ import { supabase, localMode } from '../supabase'
 import { Panel, useToast, ConfirmButton } from '../components/ui'
 import { EMAIL_SAVED_EVENT, openDroppedInvoices } from '../components/ArrastarFaturas'
 import { EMAIL_QUEUE_EVENT } from '../components/Layout'
-import { EMAIL_SELECT, base64ToBytes, buildAppsScript, isReciboVencimento, rowToFile, senderName } from '../lib/emailFaturas'
+import { EMAIL_SELECT, base64ToBytes, buildAppsScript, isReciboVencimento, pagamentoAutomatico, rowToFile, senderName } from '../lib/emailFaturas'
 import ImprimirFaturas from '../components/ImprimirFaturas'
 import { formatDate } from '../lib/dates'
 
@@ -52,15 +52,15 @@ export default function FaturasEmail() {
   }, [list])
   const toggle = (ids, on) => setSel(cur => { const n = new Set(cur); for (const id of ids) (on ? n.add(id) : n.delete(id)); return n })
 
-  async function review(ids, gravarSozinha = false) {
-    if (ids.length > 20) { toast('Escolhe até 20 de cada vez.', 'bad'); return }
+  async function review(ids, gravarSozinha = false, auto = false) {
+    if (ids.length > 100) { toast('Escolhe até 100 de cada vez.', 'bad'); return }
     setBusy(true)
     const { data, error } = await supabase.from('email_faturas').select('id, nome_ficheiro, mime, conteudo_b64, remetente, assunto').in('id', ids)
     setBusy(false)
     if (error) return toast(`Não foi possível abrir: ${error.message}`, 'bad')
     const byId = new Map((data || []).map(r => [r.id, r]))
     const files = ids.map(id => byId.get(id)).filter(Boolean).map(rowToFile)
-    for (const f of files) Object.assign(f.emailFatura, { pagamento: pagamento || null, gravarSozinha })
+    for (const f of files) Object.assign(f.emailFatura, { pagamento: (auto ? pagamentoAutomatico(f.emailFatura.remetente) : pagamento) || null, gravarSozinha })
     openDroppedInvoices(files)
     setSel(new Set())
   }
@@ -110,6 +110,14 @@ export default function FaturasEmail() {
           <span style={{ flex: 1 }} />
           <button type="button" className="secondary" onClick={load}>↻ Atualizar</button>
         </div>
+        {view === 'pendente' && list.length > 0 && (
+          <div className="notice" style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+            <span style={{ flex: 1, minWidth: 220 }}>Tratar tudo de uma vez: grava as faturas novas e completas, junta o PDF às que a receção já registou, põe em Ignoradas as que não têm o NIF da empresa. Só ficam abertas para rever as que tiverem dúvidas.</span>
+            <button type="button" className="primary" disabled={busy} onClick={() => review(list.slice(0, 100).map(r => r.id), true, true)}>
+              {busy ? 'A abrir…' : `⚡ Tratar ${Math.min(list.length, 100)} automaticamente`}
+            </button>
+          </div>
+        )}
         {list.length > 0 && (
           <div className="email-bulk">
             <div className="email-chips">

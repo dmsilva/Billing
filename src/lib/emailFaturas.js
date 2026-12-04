@@ -35,6 +35,16 @@ export function isReciboVencimento(row) {
   return de.includes(CONTABILISTA) && /recibo/i.test(String(row?.assunto || '')) && /\.pdf$/i.test(nome)
 }
 
+// Pagamento ao "tratar automaticamente": gás, luz e telefone vão por débito direto na CGD (Daniel, 2026-11-05);
+// Pingo Doce é cartão na CGD (sem movimento no extrato passa depois a numerário). Os outros: o que a fatura disser,
+// e se não disser, a fatura fica aberta para escolheres.
+export function pagamentoAutomatico(remetente) {
+  const de = String(remetente || '').toUpperCase()
+  if (/\\bCUR\\b|CURGASNATURAL|GAS ?NATURAL|GÁS ?NATURAL|VODAFONE|ENDESA|\bEDP\b/.test(de)) return 'CGD'
+  if (/PINGO ?DOCE/.test(de)) return 'CGD-cartao'
+  return ''
+}
+
 // Pesquisa no Gmail: emails com anexo que falam de fatura/recibo (ou vêm do contabilista)
 // e ainda não foram enviados para a app.
 export function gmailQuery(dias = 30) {
