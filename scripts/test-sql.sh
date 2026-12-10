@@ -63,5 +63,8 @@ echo "Seed aplicado. A repetir para confirmar que é idempotente…"
 "${PSQL[@]}" -f "$ROOT/supabase/test/10_faturas_email_test.sql"
 "${PSQL[@]}" -f "$ROOT/supabase/test/11_regras_fornecedor_test.sql"
 "${PSQL[@]}" -f "$ROOT/supabase/test/12_caixas_app_test.sql"
+"${PSQL[@]}" -f "$ROOT/supabase/22_caixas_antigas.sql"
+"${PSQL[@]}" -f "$ROOT/supabase/22_caixas_antigas.sql"
+"${PSQL[@]}" -f "$ROOT/supabase/test/15_caixas_antigas_test.sql"
 (cd "$ROOT" && "${PSQL[@]}" -f supabase/test/13_pagamento_airbnb_test.sql >/dev/null)
 "${PSQL[@]}" -f "$ROOT/supabase/test/14_dividas_test.sql"

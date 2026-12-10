@@ -4,6 +4,10 @@ import { sameAmount, sub, sum, sumBy } from './money.js'
 
 // A partir deste dia as caixas vêm da app; antes continuam as do Excel.
 export const CAIXAS_APP_INICIO = '2026-11-06'
+// A receção já usava a app de caixa antes de 06/11/2026 (o Excel parou a meio de setembro):
+// os dias desde 01/09/2026 também podem vir da app (SQL 22). Nesses dias só se preenchem
+// os fechos que faltam; os valores do Excel/legado nunca são trocados.
+export const CAIXAS_HISTORICO_INICIO = '2026-09-01'
 export const MAX_DIAS_PEDIDO = 92
 export const METODOS = {
   numerario: 'Numerário',
@@ -31,12 +35,17 @@ export function hojeLisboa(now = new Date()) {
 }
 
 // Que dias pedir à app: desde o primeiro dia ainda não fechado (ou o dia a seguir ao último
-// importado) até hoje. Nunca antes de 06/11/2026.
+// importado) até hoje. Nunca antes de 01/09/2026.
 export function periodoEmFalta(dias, hoje) {
+  const datas = dias.map(d => d.data).sort()
+  // Ainda sem nenhum dia antes de 06/11/2026: vai buscar também os dias antigos (desde 01/09/2026).
+  if (!datas.length || datas[0] >= CAIXAS_APP_INICIO) {
+    return CAIXAS_HISTORICO_INICIO > hoje ? null : { from: CAIXAS_HISTORICO_INICIO, to: hoje }
+  }
   const abertos = dias.filter(d => !d.dia_fechado).map(d => d.data).sort()
-  const ultimo = dias.map(d => d.data).sort().at(-1)
-  let from = abertos[0] || (ultimo ? addDays(ultimo, 1) : CAIXAS_APP_INICIO)
-  if (from < CAIXAS_APP_INICIO) from = CAIXAS_APP_INICIO
+  const ultimo = datas.at(-1)
+  let from = abertos[0] || addDays(ultimo, 1)
+  if (from < CAIXAS_HISTORICO_INICIO) from = CAIXAS_HISTORICO_INICIO
   if (from > hoje) return null
   return { from, to: hoje }
 }
@@ -52,10 +61,10 @@ export function partirPeriodo(from, to, max = MAX_DIAS_PEDIDO) {
   return out
 }
 
-// Confere a resposta de /api/export e devolve só os dias a partir de 06/11/2026.
+// Confere a resposta de /api/export e devolve só os dias a partir de 01/09/2026.
 export function diasDaResposta(body) {
   if (!body || !Array.isArray(body.dias)) throw new Error('A app de caixa devolveu uma resposta sem "dias".')
-  return body.dias.filter(d => d && ISO.test(String(d.data)) && d.data >= CAIXAS_APP_INICIO)
+  return body.dias.filter(d => d && ISO.test(String(d.data)) && d.data >= CAIXAS_HISTORICO_INICIO)
 }
 
 export const compararTurnos = (a, b) => (a.data === b.data ? SHIFT_ORDER[a.turno] - SHIFT_ORDER[b.turno] : a.data.localeCompare(b.data))

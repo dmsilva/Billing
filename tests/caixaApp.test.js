@@ -3,12 +3,16 @@ import { alertas, diasDaResposta, estadoEnvelope, estadoTpa, hojeLisboa, partirP
 import { importarCaixas } from '../netlify/functions/caixas-app.mjs'
 
 describe('período a importar', () => {
-  it('começa em 06/11/2026 e nunca antes', () => {
-    expect(periodoEmFalta([], '2026-11-10')).toEqual({ from: '2026-11-06', to: '2026-11-10' })
-    expect(periodoEmFalta([], '2026-11-05')).toBeNull()
+  it('começa em 01/09/2026 e nunca antes', () => {
+    expect(periodoEmFalta([], '2026-11-10')).toEqual({ from: '2026-09-01', to: '2026-11-10' })
+    expect(periodoEmFalta([], '2026-08-31')).toBeNull()
+  })
+  it('sem dias antes de 06/11/2026 vai buscar também os dias antigos', () => {
+    const dias = [{ data: '2026-11-06', dia_fechado: true }, { data: '2026-12-09', dia_fechado: true }]
+    expect(periodoEmFalta(dias, '2026-12-10')).toEqual({ from: '2026-09-01', to: '2026-12-10' })
   })
   it('retoma no primeiro dia ainda aberto ou no dia a seguir ao último', () => {
-    const dias = [{ data: '2026-11-06', dia_fechado: true }, { data: '2026-11-07', dia_fechado: false }, { data: '2026-11-08', dia_fechado: true }]
+    const dias = [{ data: '2026-09-18', dia_fechado: true }, { data: '2026-11-06', dia_fechado: true }, { data: '2026-11-07', dia_fechado: false }, { data: '2026-11-08', dia_fechado: true }]
     expect(periodoEmFalta(dias, '2026-11-09').from).toBe('2026-11-07')
     expect(periodoEmFalta(dias.map(d => ({ ...d, dia_fechado: true })), '2026-11-09').from).toBe('2026-11-09')
   })
@@ -22,8 +26,8 @@ describe('período a importar', () => {
     expect(hojeLisboa(new Date('2026-11-06T23:30:00Z'))).toBe('2026-11-06')
     expect(hojeLisboa(new Date('2026-07-01T23:30:00Z'))).toBe('2026-07-02')
   })
-  it('só aceita dias a partir de 06/11/2026', () => {
-    expect(diasDaResposta({ dias: [{ data: '2026-11-05' }, { data: '2026-11-06' }, { data: 'x' }] })).toEqual([{ data: '2026-11-06' }])
+  it('só aceita dias a partir de 01/09/2026', () => {
+    expect(diasDaResposta({ dias: [{ data: '2026-08-31' }, { data: '2026-10-05' }, { data: 'x' }] })).toEqual([{ data: '2026-10-05' }])
     expect(() => diasDaResposta({})).toThrow(/dias/)
   })
 })
@@ -77,7 +81,7 @@ describe('função caixas-app', () => {
     expect((await importarCaixas({ supabase: supa('rececao'), token: 'ok', caixaUrl: 'https://c', caixaKey: 'k' })).status).toBe(403)
   })
   it('pede os dias em falta com a chave no cabeçalho e grava', async () => {
-    const s = supa('admin', [{ data: '2026-11-06', dia_fechado: true }])
+    const s = supa('admin', [{ data: '2026-09-18', dia_fechado: true }, { data: '2026-11-06', dia_fechado: true }])
     const pedidos = []
     const fetchImpl = async (url, opts) => { pedidos.push({ url, key: opts.headers['X-Api-Key'] }); return { ok: true, status: 200, json: async () => ({ geradoEm: '2026-11-07T10:00:00Z', dias: [{ data: '2026-11-07', turnos: [] }] }) } }
     const res = await importarCaixas({ supabase: s, token: 'ok', caixaUrl: 'https://caixa/', caixaKey: 'segredo', fetchImpl, now })
@@ -87,7 +91,7 @@ describe('função caixas-app', () => {
     expect((await res.json()).fechos).toBe(1)
   })
   it('nada a fazer quando já está tudo', async () => {
-    const s = supa('admin', [{ data: '2026-11-07', dia_fechado: true }])
+    const s = supa('admin', [{ data: '2026-09-18', dia_fechado: true }, { data: '2026-11-07', dia_fechado: true }])
     const res = await importarCaixas({ supabase: s, token: 'ok', caixaUrl: 'https://c', caixaKey: 'k', fetchImpl: () => { throw new Error('não devia pedir') }, now })
     expect((await res.json()).periodo).toBeNull()
   })
