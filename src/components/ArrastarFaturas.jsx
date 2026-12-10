@@ -217,6 +217,12 @@ export default function ArrastarFaturas({ dropAnywhere = true }) {
     setItems([])
   }
   async function saveAll() { for (const it of safe) await save(it) }
+  // Mesmo pagamento para todas as que estão por gravar (pedido do Daniel, 2026-12-10: em vez de escolher uma a uma).
+  function payAll(pagamento) {
+    if (!pagamento) return
+    setItems(list => list.map(it => it.status !== 'pronto' ? it
+      : { ...it, draft: { ...it.draft, pagamento, fonte: { ...it.draft.fonte, pagamento: 'manual' } } }))
+  }
 
   return (
     <>
@@ -234,6 +240,14 @@ export default function ArrastarFaturas({ dropAnywhere = true }) {
           ))}
           <div className="drop-foot">
             <span className="small">{pending ? `A tratar ${pending} ficheiro(s)…` : `${done} tratada(s) · ${ready.length} por gravar`}</span>
+            {ready.length > 1 && (
+              <label className="drop-payall">Pagamento para todas
+                <select value="" onChange={e => payAll(e.target.value)}>
+                  <option value="">Escolher…</option>
+                  <option value="Numerário">💶 Numerário</option><option value="CGD">🏦 Cartão / transferência (CGD)</option><option value="Airbnb">🏠 Airbnb</option><option value="Por pagar">🕓 Ainda por pagar</option>
+                </select>
+              </label>
+            )}
             <label className="drop-more secondary">+ Juntar mais<input type="file" accept={ACCEPTED} multiple onChange={e => { add(e.target.files); e.target.value = '' }} /></label>
             <button type="button" className="primary" disabled={!safe.length} onClick={saveAll} title="Grava as que têm fornecedor, data e valor e não parecem repetidas">Gravar as {safe.length} completas</button>
             <button type="button" className="secondary" onClick={close} disabled={!!pending}>Fechar</button>
