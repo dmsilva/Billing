@@ -5,7 +5,7 @@ import { useFilters } from '../data/FiltersProvider'
 import { supabase } from '../supabase'
 import { Badge, Empty, Kpi, Panel, Select, useToast } from '../components/ui'
 import { importarCaixasApp } from '../data/caixasApp'
-import { alertas, CAIXAS_APP_INICIO, compararTurnos, estadoEnvelope, estadoTpa, METODOS, totaisDias } from '../lib/caixaApp'
+import { alertas, CAIXAS_APP_INICIO, CAIXAS_HISTORICO_INICIO, compararTurnos, estadoEnvelope, estadoTpa, METODOS, totaisDias } from '../lib/caixaApp'
 import { SHIFT_INFO } from '../lib/reconciliation'
 import { euroExact, parseMoney, sumBy } from '../lib/money'
 import { formatDate, formatDateTime, monthLabel, monthOf, todayIso } from '../lib/dates'
@@ -52,7 +52,7 @@ export default function CaixasRececao() {
         <div>
           <div className="eyebrow">ENTRADAS · APP DE CAIXA</div>
           <h2>Caixas da receção</h2>
-          <p>Desde {formatDate(CAIXAS_APP_INICIO)} as caixas vêm da app da receção (os dias anteriores continuam os do Excel). Guarda só os totais de cada forma de pagamento por turno. A importação é automática ao abrires a Fatura Chalet e não duplica dias.</p>
+          <p>As caixas vêm da app da receção (desde {formatDate(CAIXAS_HISTORICO_INICIO)}; até {formatDate(CAIXAS_APP_INICIO)} só preenchem os dias que faltavam no Excel). Guarda só os totais de cada forma de pagamento por turno. A importação é automática ao abrires a Fatura Chalet e não duplica dias.</p>
         </div>
         <div className="cash-hero-actions">
           <Select value={mes} onChange={v => set({ month: v })} options={meses} placeholder="Todos os meses" />
