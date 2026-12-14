@@ -460,3 +460,6 @@ input.invalid{border-color:#c94a5a;background:#fff4f5}
 .qt-cel.qt-baixa{background:#fcecec;color:#b04a4a}
 .qt-nota{font-size:12px;color:var(--muted);margin:12px 2px 0}
 @media(max-width:900px){.qt-turnos{grid-template-columns:1fr}.qt-topo h2{font-size:23px}}
+.qt-area+.qt-area{margin-top:12px}
+.qt-area-nome{display:flex;align-items:center;gap:6px;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 2px 7px}
+.qt-area-nome span{background:#f3f0f1;border-radius:99px;padding:1px 7px;font-size:10px;color:var(--text)}
