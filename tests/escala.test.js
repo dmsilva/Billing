@@ -103,3 +103,13 @@ describe('áreas', async () => {
     expect(g.map(x => [x.nome, x.pessoas.map(p => p.pessoa)])).toEqual([['Receção', ['Alex']], ['Limpeza', ['Joelma']], ['Outros', ['Felipe']]])
   })
 })
+
+describe('grelha por área', async () => {
+  const { pessoasPorArea } = await import('../src/lib/escala.js')
+  it('põe cada pessoa na área onde mais trabalha', () => {
+    const t = (pessoa, turno, nome_turno) => ({ pessoa, estado: 'trabalho', turno, nome_turno })
+    const g = pessoasPorArea([t('René', 'tarde', 'Receção tarde'), t('Alex', 'manha', 'Receção manhã'), t('Joelma', 'manha', 'Limpeza 7h00'),
+      t('Felipe', 'manha', null), t('Galia', 'manha', 'Limpeza 7h00'), t('Galia', 'manha', 'Limpeza 7h00'), t('Galia', 'tarde', 'Receção tarde'), { pessoa: 'Uma', estado: 'folga' }])
+    expect(g.map(x => [x.nome, x.pessoas])).toEqual([['Receção', ['Alex', 'René']], ['Limpeza', ['Galia', 'Joelma']], ['Outros', ['Felipe']]])
+  })
+})

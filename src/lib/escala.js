@@ -113,3 +113,24 @@ export function porArea(pessoas) {
   return Object.keys(AREAS).map(area => ({ area, nome: AREAS[area], pessoas: pessoas.filter(p => areaDe(p.nome_turno) === area) }))
     .filter(g => g.pessoas.length)
 }
+
+// Grelha da semana por área: cada pessoa fica na área onde mais trabalha nesses dias
+// (Receção, Limpeza, Outros); dentro da área, pelo primeiro turno (manhã, tarde, noite) e pelo nome.
+export function pessoasPorArea(linhas) {
+  const ordem = { manha: 0, tarde: 1, noite: 2 }
+  const info = new Map()
+  for (const l of linhas) {
+    if (l.estado !== 'trabalho') continue
+    const i = info.get(l.pessoa) || { turno: ordem[l.turno] ?? 3, contas: {} }
+    const a = areaDe(l.nome_turno)
+    i.contas[a] = (i.contas[a] || 0) + 1
+    info.set(l.pessoa, i)
+  }
+  const area = c => Object.keys(AREAS).reduce((m, k) => ((c[k] || 0) > (c[m] || 0) ? k : m), 'outros')
+  return Object.keys(AREAS).map(k => ({
+    area: k,
+    nome: AREAS[k],
+    pessoas: [...info.entries()].filter(([, i]) => area(i.contas) === k)
+      .sort(([a, x], [b, y]) => x.turno - y.turno || a.localeCompare(b)).map(([p]) => p),
+  })).filter(g => g.pessoas.length)
+}

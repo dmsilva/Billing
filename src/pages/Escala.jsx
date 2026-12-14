@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useData } from '../data/DataProvider'
 import { todayIso } from '../lib/dates'
 import { lerEscala } from '../data/escala'
-import { curto, ESTADOS, maisDiasIso, porArea, resumoDoDia, TURNOS } from '../lib/escala'
+import { curto, ESTADOS, maisDiasIso, pessoasPorArea, porArea, resumoDoDia, TURNOS } from '../lib/escala'
 
 const DIAS_SEMANA = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado']
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro']
@@ -54,12 +54,7 @@ export default function Escala() {
   const resumo = useMemo(() => resumoDoDia(linhas || [], dia, caixas || []), [linhas, dia, caixas])
   const dias = useMemo(() => Array.from({ length: DIAS_GRELHA }, (_, i) => maisDiasIso(inicioGrelha, i)), [inicioGrelha])
   // Pessoas da grelha pela ordem do primeiro turno da semana (manhã, tarde, noite) e depois pelo nome.
-  const pessoas = useMemo(() => {
-    const ordem = { manha: 0, tarde: 1, noite: 2 }
-    const primeiro = new Map()
-    for (const l of linhas || []) if (l.estado === 'trabalho' && !primeiro.has(l.pessoa)) primeiro.set(l.pessoa, ordem[l.turno] ?? 3)
-    return [...primeiro.keys()].sort((a, b) => primeiro.get(a) - primeiro.get(b) || a.localeCompare(b))
-  }, [linhas])
+  const grupos = useMemo(() => pessoasPorArea(linhas || []), [linhas])
   const celula = (pessoa, data) => (linhas || []).find(l => l.pessoa === pessoa && l.data === data)
   const aCarregar = linhas === null
 
@@ -126,7 +121,9 @@ export default function Escala() {
                 <span>{diaSemana(d).slice(0, 3)}</span><strong>{dataDe(d).getUTCDate()}</strong>
               </th>
             ))}</tr></thead>
-            <tbody>{pessoas.length ? pessoas.map(p => (
+            <tbody>{grupos.length ? grupos.flatMap(g => [
+              <tr key={`area-${g.area}`} className="qt-area-linha"><td colSpan={DIAS_GRELHA + 1}>{g.nome}<span>{g.pessoas.length}</span></td></tr>,
+              ...g.pessoas.map(p => (
               <tr key={p}>
                 <td className="qt-quem"><span className="qt-avatar pequeno">{iniciais(p)}</span>{p}</td>
                 {dias.map(d => {
@@ -139,7 +136,7 @@ export default function Escala() {
                   )
                 })}
               </tr>
-            )) : <tr><td colSpan={DIAS_GRELHA + 1} className="qt-vazio">{aCarregar ? 'A ler…' : 'Sem escala para estes dias.'}</td></tr>}</tbody>
+            ))]) : <tr><td colSpan={DIAS_GRELHA + 1} className="qt-vazio">{aCarregar ? 'A ler…' : 'Sem escala para estes dias.'}</td></tr>}</tbody>
           </table>
         </div>
       </section>

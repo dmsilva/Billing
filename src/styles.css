@@ -463,3 +463,6 @@ input.invalid{border-color:#c94a5a;background:#fff4f5}
 .qt-area+.qt-area{margin-top:12px}
 .qt-area-nome{display:flex;align-items:center;gap:6px;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 2px 7px}
 .qt-area-nome span{background:#f3f0f1;border-radius:99px;padding:1px 7px;font-size:10px;color:var(--text)}
+.qt-semana tr.qt-area-linha td{text-align:left;padding:14px 6px 4px;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);background:transparent}
+.qt-semana tr.qt-area-linha:first-child td{padding-top:4px}
+.qt-semana tr.qt-area-linha span{margin-left:6px;background:#f3f0f1;border-radius:99px;padding:1px 7px;font-size:10px;color:var(--text)}
