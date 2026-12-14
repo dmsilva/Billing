@@ -4,6 +4,7 @@
 import { sumBy } from './money.js'
 import { monthOf } from './dates.js'
 import { accountingRows, bankToRow, invoiceToRow, monthResult, yearResults } from './finance.js'
+import { MAX_DIAS, TURNOS } from './escala.js'
 
 // Tabelas que o assistente pode consultar, com os nomes que lhe mostramos e as colunas permitidas.
 export const TABELAS = {
@@ -31,6 +32,11 @@ export const TABELAS = {
     tabela: 'cash_closes', data: 'data',
     colunas: ['id', 'data', 'turno', 'dinheiro', 'cv', 'mb', 'city_mb', 'registos'],
     descricao: 'Fechos da caixa diária por turno (7h, 15h, 23h). dinheiro = numerário recebido; cv e mb = cartões; city_mb = taxa turística paga em MB. Desde meados de setembro de 2026 os fechos vêm da app de caixa da receção (mb = multibanco + cartão).',
+  },
+  turnos_caixa_app: {
+    tabela: 'caixa_app_turnos', data: 'data',
+    colunas: ['id', 'data', 'turno', 'fechado', 'fechado_em', 'fechado_por', 'observacao'],
+    descricao: 'Turnos da app de caixa da receção (desde setembro de 2026) e quem os fechou (fechado_por). O turno tem o nome da hora a que fecha: "15h" = turno da manhã, "23h" = turno da tarde, "7h" = turno da noite (que começou na véspera às 23h).',
   },
   conferencias_caixa: {
     tabela: 'cash_checks', data: 'conferido_em',
@@ -97,7 +103,13 @@ Resposta:
 - Valores em euros no formato português: 1 234,56 €. Datas como 18/09/2026.
 - Para listas curtas usa tópicos ou uma tabela markdown simples. Não mostres mais de 15 linhas: diz quantas há no total.
 - Quando falares de uma fatura concreta, inclui a ligação [fatura nº <id>](/faturas/<id>), para se poder abrir.
-- Não fales de tabelas, colunas, SQL nem ferramentas: fala de faturas, extrato, caixa, entradas.`
+- Não fales de tabelas, colunas, SQL nem ferramentas: fala de faturas, extrato, caixa, entradas.
+
+Escala (quem trabalha):
+- Para saber quem trabalha, está de folga ou de férias num dia, usa a ferramenta escala (vem do Portal do Colaborador). Cada pessoa tem estado trabalho (com entrada, saída e turno manhã/tarde/noite), folga, ferias, feriado ou baixa. O turno da noite conta no dia em que começa (ex.: 23:00–07:00 de sábado para domingo é sábado).
+- "Hoje", "amanhã", "sábado" contam a partir da data de hoje que vem na pergunta.
+- Para dias passados, quem fechou cada turno da caixa está nos turnos da app de caixa: serve para confirmar quem esteve de facto.
+- Responde por turno (Manhã, Tarde, Noite) com as horas; junta no fim quem está de folga ou férias se for útil.`
 
 const filtroSchema = {
   type: 'object',
@@ -127,6 +139,21 @@ export const TOOLS = [
         agrupar_por: { type: 'string', description: 'Coluna para agrupar as somas, ou "mes" para agrupar por mês da data principal.' },
       },
       required: ['tabela'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'escala',
+    description: `Escala de quem trabalha, do Portal do Colaborador (só leitura). Devolve uma linha por pessoa e por dia: data, pessoa, estado (trabalho | folga | ferias | feriado | baixa), entrada e saida (HH:MM), turno (${Object.keys(TURNOS).join(' | ')}) e nome_turno (ex.: "Receção noite", "Limpeza 7h00"). Máx. ${MAX_DIAS + 1} dias por pedido.`,
+    input_schema: {
+      type: 'object',
+      properties: {
+        de: { type: 'string', description: 'Primeiro dia (AAAA-MM-DD).' },
+        ate: { type: 'string', description: 'Último dia (AAAA-MM-DD). Igual a "de" para um só dia.' },
+        pessoa: { type: 'string', description: 'Opcional: só esta pessoa (parte do nome, sem distinguir maiúsculas).' },
+        so_quem_trabalha: { type: 'boolean', description: 'true = sem as folgas, férias e baixas.' },
+      },
+      required: ['de', 'ate'],
       additionalProperties: false,
     },
   },
@@ -310,8 +337,23 @@ export async function resultados(supabase, input) {
   }
 }
 
-export async function correrFerramenta(supabase, name, input, cache = {}) {
+const semAcentos = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+
+// Escala do Portal do Colaborador. lerEscala({ de, ate }) é dada pela função do Netlify (precisa da chave).
+export async function escala(input, lerEscala) {
+  if (!lerEscala) return { erro: 'A escala não está disponível aqui.' }
+  const r = await lerEscala({ de: input?.de, ate: input?.ate })
+  if (r.erro) return { erro: r.erro }
+  let linhas = r.linhas
+  if (input?.pessoa) linhas = linhas.filter(l => semAcentos(l.pessoa).includes(semAcentos(input.pessoa)))
+  if (input?.so_quem_trabalha) linhas = linhas.filter(l => l.estado === 'trabalho')
+  return { total: linhas.length, linhas: linhas.map(({ data, pessoa, estado, entrada, saida, turno, nome_turno }) => (
+    estado === 'trabalho' ? { data, pessoa, estado, entrada, saida, turno, nome_turno } : { data, pessoa, estado })) }
+}
+
+export async function correrFerramenta(supabase, name, input, cache = {}, ctx = {}) {
   try {
+    if (name === 'escala') return await escala(input, ctx.lerEscala)
     if (name === 'consultar') {
       cache.nomes ??= await lerNomes(supabase)
       return await consultar(supabase, input, cache.nomes)

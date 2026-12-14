@@ -11,6 +11,7 @@ const EXEMPLOS = [
   'Quanto gastámos em gás em 2026?',
   'Que faturas estão por pagar?',
   'Quais foram os 5 maiores fornecedores em outubro?',
+  'Quem trabalha amanhã?',
 ]
 
 function Inline({ text }) {

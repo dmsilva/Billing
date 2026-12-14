@@ -47,6 +47,9 @@ export const PAGES = [
     { path: '/editar-categorias', label: 'Categorias e regras', sub: 'Classificar as saídas CGD · regras por fornecedor' },
   ] },
   { section: 'PESSOAL E DEFINIÇÕES' },
+  { label: 'Quem trabalha', icon: '◷', title: 'Quem trabalha', tabs: [
+    { path: '/quem-trabalha', label: 'Quem trabalha', sub: 'Escala do Portal do Colaborador · manhã, tarde, noite, férias e folgas' },
+  ] },
   { label: 'Ordenados', icon: '☷', title: 'Ordenados', tabs: [
     { path: '/ordenados', label: 'Para a contabilidade', sub: 'Folha para a contabilidade a partir do horário' },
     { path: '/salarios-banco', label: 'Ficheiro para o banco', sub: 'Recibos do contabilista → ficheiro de salários para a CGD' },

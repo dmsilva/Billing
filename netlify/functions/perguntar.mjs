@@ -6,6 +6,8 @@ import Anthropic from '@anthropic-ai/sdk'
 import { createClient } from '@supabase/supabase-js'
 import { SYSTEM_PROMPT, TOOLS, correrFerramenta, validarHistorico } from '../../src/lib/perguntas.js'
 import { friendlyClaudeError } from './ler-fatura.mjs'
+import { lerEscalaPortal } from '../../src/lib/escala.js'
+import { portalDoAmbiente } from './escala.mjs'
 
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 
@@ -18,7 +20,7 @@ const MAX_RESULTADO = 40_000
 const textoFinal = msg => msg.content.filter(b => b.type === 'text').map(b => b.text).join('\n').trim()
 
 // Separado do handler para poder ser testado com clientes simulados.
-export async function answerQuestion({ supabase, anthropic, token, body, model = 'claude-opus-5-5', now = Date.now }) {
+export async function answerQuestion({ supabase, anthropic, token, body, model = 'claude-opus-5-5', now = Date.now, lerEscala }) {
   if (!token) return json(401, { error: 'Sessão em falta. Volta a entrar.' })
   const { data: who, error: whoErr } = await supabase.auth.getUser(token)
   if (whoErr || !who?.user) return json(401, { error: 'Sessão inválida. Volta a entrar.' })
@@ -71,7 +73,7 @@ export async function answerQuestion({ supabase, anthropic, token, body, model =
 
     messages.push({ role: 'assistant', content: msg.content })
     const resultados = await Promise.all(pedidos.map(async p => {
-      const r = await correrFerramenta(supabase, p.name, p.input, cache)
+      const r = await correrFerramenta(supabase, p.name, p.input, cache, { lerEscala })
       let text = JSON.stringify(r)
       if (text.length > MAX_RESULTADO) text = `${text.slice(0, MAX_RESULTADO)}… (resultado cortado: pede menos linhas ou colunas)`
       return { type: 'tool_result', tool_use_id: p.id, content: text, ...(r?.erro ? { is_error: true } : {}) }
@@ -91,5 +93,5 @@ export default async req => {
   const supabase = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false }, global: { headers: { Authorization: `Bearer ${token}` } } })
   let body
   try { body = await req.json() } catch { return json(400, { error: 'Pedido inválido.' }) }
-  return answerQuestion({ supabase, anthropic: new Anthropic(), token, body, model: process.env.ANTHROPIC_MODEL || undefined })
+  return answerQuestion({ supabase, anthropic: new Anthropic(), token, body, model: process.env.ANTHROPIC_MODEL || undefined, lerEscala: periodo => lerEscalaPortal({ ...periodo, ...portalDoAmbiente() }) })
 }
