@@ -55,7 +55,8 @@ export async function lerEscalaPortal({ de, ate, url = PORTAL_URL, anonKey, chav
   try {
     res = await fetchImpl(`${url.replace(/\/+$/, '')}/rest/v1/rpc/escala_faturaclaro`, {
       method: 'POST',
-      headers: { apikey: anonKey, authorization: `Bearer ${anonKey}`, 'content-type': 'application/json', accept: 'application/json' },
+      // A chave antiga (anon, um JWT) também vai em Authorization; a nova (sb_publishable_…) só em apikey.
+      headers: { apikey: anonKey, ...(anonKey.startsWith('eyJ') ? { authorization: `Bearer ${anonKey}` } : {}), 'content-type': 'application/json', accept: 'application/json' },
       body: JSON.stringify({ p_chave: chave, p_inicio: de, p_fim: ate }),
     })
   } catch {
