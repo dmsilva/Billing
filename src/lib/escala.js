@@ -99,3 +99,17 @@ export function curto(l) {
   const h = t => (t || '').replace(/:00$/, '')
   return `${h(l.entrada)}–${h(l.saida)}`
 }
+
+// Área pela designação do turno no portal ("Receção manhã", "Limpeza 7h00"); sem designação fica "Outros".
+export const AREAS = { rececao: 'Receção', limpeza: 'Limpeza', outros: 'Outros' }
+export function areaDe(nomeTurno) {
+  const t = String(nomeTurno || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  if (t.includes('rece')) return 'rececao'
+  if (t.includes('limp')) return 'limpeza'
+  return 'outros'
+}
+// Pessoas de um turno por área (só as áreas com gente, pela ordem Receção, Limpeza, Outros).
+export function porArea(pessoas) {
+  return Object.keys(AREAS).map(area => ({ area, nome: AREAS[area], pessoas: pessoas.filter(p => areaDe(p.nome_turno) === area) }))
+    .filter(g => g.pessoas.length)
+}

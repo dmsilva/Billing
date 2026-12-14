@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useData } from '../data/DataProvider'
 import { todayIso } from '../lib/dates'
 import { lerEscala } from '../data/escala'
-import { curto, ESTADOS, maisDiasIso, resumoDoDia, TURNOS } from '../lib/escala'
+import { curto, ESTADOS, maisDiasIso, porArea, resumoDoDia, TURNOS } from '../lib/escala'
 
 const DIAS_SEMANA = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado']
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro']
@@ -90,7 +90,12 @@ export default function Escala() {
               <span className="qt-conta">{t.pessoas.length}</span>
             </header>
             {aCarregar ? <div className="qt-vazio">A ler…</div>
-              : t.pessoas.length ? <ul>{t.pessoas.map(p => <Pessoa key={p.pessoa} p={p} />)}</ul>
+              : t.pessoas.length ? porArea(t.pessoas).map((g, i, grupos) => (
+                <div key={g.area} className="qt-area">
+                  {grupos.length > 1 && <div className="qt-area-nome">{g.nome}<span>{g.pessoas.length}</span></div>}
+                  <ul>{g.pessoas.map(p => <Pessoa key={p.pessoa} p={p} />)}</ul>
+                </div>
+              ))
                 : <div className="qt-vazio">Ninguém neste turno</div>}
             {t.fechouCaixa.length > 0 && <footer>✓ Fechou a caixa: <strong>{t.fechouCaixa.join(', ')}</strong></footer>}
           </section>

@@ -92,3 +92,14 @@ describe('escala', () => {
     expect((await escala({ de: 'x', ate: 'y' }, async () => ({ erro: 'Datas inválidas.' }))).erro).toBe('Datas inválidas.')
   })
 })
+
+describe('áreas', async () => {
+  const { areaDe, porArea } = await import('../src/lib/escala.js')
+  it('separa receção e limpeza pelo nome do turno', () => {
+    expect(areaDe('Receção manhã')).toBe('rececao')
+    expect(areaDe('Limpeza 7h00')).toBe('limpeza')
+    expect(areaDe(null)).toBe('outros')
+    const g = porArea([{ pessoa: 'Joelma', nome_turno: 'Limpeza 7h00' }, { pessoa: 'Alex', nome_turno: 'Receção manhã' }, { pessoa: 'Felipe', nome_turno: null }])
+    expect(g.map(x => [x.nome, x.pessoas.map(p => p.pessoa)])).toEqual([['Receção', ['Alex']], ['Limpeza', ['Joelma']], ['Outros', ['Felipe']]])
+  })
+})
