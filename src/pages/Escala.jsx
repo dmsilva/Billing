@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useData } from '../data/DataProvider'
 import { todayIso } from '../lib/dates'
 import { lerEscala } from '../data/escala'
-import { curto, ESTADOS, maisDiasIso, pessoasPorArea, porArea, resumoDoDia, TURNOS } from '../lib/escala'
+import { curto, ESTADOS, maisDiasIso, pessoasPorArea, porArea, precisaReforco, REFORCO_HORAS, resumoDoDia, TURNOS } from '../lib/escala'
 
 const DIAS_SEMANA = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado']
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro']
@@ -10,6 +10,7 @@ const dataDe = d => new Date(`${d}T00:00:00Z`)
 const diaSemana = d => DIAS_SEMANA[dataDe(d).getUTCDay()]
 const dataLonga = d => `${dataDe(d).getUTCDate()} de ${MESES[dataDe(d).getUTCMonth()]}`
 const DIAS_GRELHA = 7
+const dias0 = inicio => Array.from({ length: DIAS_GRELHA }, (_, i) => maisDiasIso(inicio, i))
 const svg = path => <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{path}</svg>
 const ICONE = {
   manha: svg(<><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></>),
@@ -50,6 +51,9 @@ export default function Escala() {
     })
     return () => { ativo = false }
   }, [inicioGrelha, fim])
+
+  const reforcoDia = linhas ? precisaReforco(linhas, dia) : false
+  const diasSoUm = linhas ? dias0(inicioGrelha).filter(d => precisaReforco(linhas, d)).length : 0
 
   const resumo = useMemo(() => resumoDoDia(linhas || [], dia, caixas || []), [linhas, dia, caixas])
   const dias = useMemo(() => Array.from({ length: DIAS_GRELHA }, (_, i) => maisDiasIso(inicioGrelha, i)), [inicioGrelha])
@@ -92,6 +96,12 @@ export default function Escala() {
                 </div>
               ))
                 : <div className="qt-vazio">Ninguém neste turno</div>}
+            {t.turno === 'manha' && reforcoDia && !aCarregar && (
+              <div className="qt-reforco">
+                <strong>⚠ Só 1 rececionista de manhã</strong>
+                <small>Reforço das {REFORCO_HORAS}: Patrícia ou Joel.</small>
+              </div>
+            )}
             {t.fechouCaixa.length > 0 && <footer>✓ Fechou a caixa: <strong>{t.fechouCaixa.join(', ')}</strong></footer>}
           </section>
         ))}
@@ -108,7 +118,10 @@ export default function Escala() {
 
       <section className="qt-semana">
         <header>
-          <h3>Os próximos {DIAS_GRELHA} dias</h3>
+          <div>
+            <h3>Os próximos {DIAS_GRELHA} dias</h3>
+            {diasSoUm > 0 && <small className="qt-alerta">⚠ {diasSoUm} {diasSoUm === 1 ? 'dia só com 1 rececionista' : 'dias só com 1 rececionista'} de manhã (reforço das {REFORCO_HORAS})</small>}
+          </div>
           <div className="qt-legenda">
             {Object.entries(TURNOS).map(([k, v]) => <span key={k} className={`qt-cel qt-${k}`}>{v}</span>)}
             <span className="qt-cel qt-ausente">Folga / férias</span>
@@ -117,7 +130,7 @@ export default function Escala() {
         <div className="tablewrap">
           <table>
             <thead><tr><th />{dias.map(d => (
-              <th key={d} className={`${d === dia ? 'sel' : ''} ${d === hoje ? 'hoje' : ''}`} onClick={() => setDia(d)}>
+              <th key={d} className={`${d === dia ? 'sel' : ''} ${d === hoje ? 'hoje' : ''} ${linhas && precisaReforco(linhas, d) ? 'so-um' : ''}`} onClick={() => setDia(d)} title={linhas && precisaReforco(linhas, d) ? 'Só 1 rececionista de manhã' : undefined}>
                 <span>{diaSemana(d).slice(0, 3)}</span><strong>{dataDe(d).getUTCDate()}</strong>
               </th>
             ))}</tr></thead>
@@ -136,7 +149,18 @@ export default function Escala() {
                   )
                 })}
               </tr>
-            ))]) : <tr><td colSpan={DIAS_GRELHA + 1} className="qt-vazio">{aCarregar ? 'A ler…' : 'Sem escala para estes dias.'}</td></tr>}</tbody>
+            )),
+              ...(g.area === 'rececao' ? [
+                <tr key="reforco" className="qt-reforco-linha">
+                  <td className="qt-quem"><span className="qt-avatar pequeno">!</span>Manhã</td>
+                  {dias.map(d => (
+                    <td key={d} className={d === dia ? 'sel' : ''}>
+                      {precisaReforco(linhas || [], d) && <span className="qt-cel qt-reforco-cel" title={`Só 1 rececionista de manhã: reforço das ${REFORCO_HORAS}`}>⚠ Só 1</span>}
+                    </td>
+                  ))}
+                </tr>,
+              ] : []),
+            ]) : <tr><td colSpan={DIAS_GRELHA + 1} className="qt-vazio">{aCarregar ? 'A ler…' : 'Sem escala para estes dias.'}</td></tr>}</tbody>
           </table>
         </div>
       </section>

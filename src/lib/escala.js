@@ -134,3 +134,27 @@ export function pessoasPorArea(linhas) {
       .sort(([a, x], [b, y]) => x.turno - y.turno || a.localeCompare(b)).map(([p]) => p),
   })).filter(g => g.pessoas.length)
 }
+
+// Aviso da manhã: com só 1 rececionista no turno das 7h, a Patrícia ou o Joel vão das 8h às 12h.
+// A app só assinala esses dias (não guarda quem vai).
+export const REFORCO_HORAS = '8h–12h'
+
+// Rececionistas que entram de manhã cedo (antes das 9h) nesse dia.
+export function rececionistasDaManha(linhas, data) {
+  return linhas.filter(l => l.data === data && l.estado === 'trabalho' && l.turno === 'manha'
+    && areaDe(l.nome_turno) === 'rececao' && (l.entrada || '') < '09:00')
+}
+
+// Precisa de reforço quando há escala nesse dia e no máximo 1 rececionista de manhã.
+export function precisaReforco(linhas, data) {
+  return linhas.some(l => l.data === data) && rececionistasDaManha(linhas, data).length <= 1
+}
+
+// Para o Perguntar: dias com só 1 rececionista de manhã.
+export function diasComReforco(linhas) {
+  const dias = [...new Set(linhas.map(l => l.data))].sort()
+  return dias.filter(d => precisaReforco(linhas, d)).map(d => ({
+    data: d,
+    rececionistas_de_manha: rececionistasDaManha(linhas, d).map(l => l.pessoa),
+  }))
+}

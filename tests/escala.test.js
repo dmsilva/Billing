@@ -113,3 +113,18 @@ describe('grelha por área', async () => {
     expect(g.map(x => [x.nome, x.pessoas])).toEqual([['Receção', ['Alex', 'René']], ['Limpeza', ['Galia', 'Joelma']], ['Outros', ['Felipe']]])
   })
 })
+
+describe('reforço da manhã', async () => {
+  const { precisaReforco, diasComReforco } = await import('../src/lib/escala.js')
+  const t = (data, pessoa, entrada, turno, nome_turno) => ({ data, pessoa, estado: 'trabalho', entrada, turno, nome_turno })
+  const linhas = [
+    t('2026-12-14', 'Alex', '07:00', 'manha', 'Receção manhã'), t('2026-12-14', 'Luiz', '07:00', 'manha', 'Receção manhã'), t('2026-12-14', 'Joelma', '07:00', 'manha', 'Limpeza 7h00'),
+    t('2026-12-15', 'René', '07:00', 'manha', 'Receção manhã'), t('2026-12-15', 'Joelma', '07:00', 'manha', 'Limpeza 7h00'), t('2026-12-15', 'Alex', '15:00', 'tarde', 'Receção tarde'),
+  ]
+  it('assinala os dias com só 1 rececionista de manhã', () => {
+    expect(precisaReforco(linhas, '2026-12-14')).toBe(false)
+    expect(precisaReforco(linhas, '2026-12-15')).toBe(true)
+    expect(precisaReforco(linhas, '2026-12-20')).toBe(false) // sem escala
+    expect(diasComReforco(linhas)).toEqual([{ data: '2026-12-15', rececionistas_de_manha: ['René'] }])
+  })
+})
