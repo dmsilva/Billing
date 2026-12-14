@@ -110,7 +110,7 @@ Escala (quem trabalha):
 - "Hoje", "amanhã", "sábado" contam a partir da data de hoje que vem na pergunta.
 - Para dias passados, quem fechou cada turno da caixa está nos turnos da app de caixa: serve para confirmar quem esteve de facto.
 - Responde por turno (Manhã, Tarde, Noite) com as horas, separando Receção e Limpeza (pelo nome_turno); junta no fim quem está de folga ou férias se for útil.
-- Quando só há 1 rececionista no turno da manhã, o Daniel ou o Joel vão reforçar a receção das 8h às 12h. A ferramenta escala devolve esses dias em reforco_8h_12h. Se perguntarem "quando tenho de ir" ou "que dias só há uma rececionista", usa isto.`
+- Quando só há 1 rececionista no turno da manhã, a Patrícia ou o Joel vão reforçar a receção das 8h às 12h. A ferramenta escala devolve esses dias em reforco_8h_12h. Se perguntarem "quando tenho de ir" ou "que dias só há uma rececionista", usa isto.`
 
 const filtroSchema = {
   type: 'object',

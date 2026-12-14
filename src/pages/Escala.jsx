@@ -99,7 +99,7 @@ export default function Escala() {
             {t.turno === 'manha' && reforcoDia && !aCarregar && (
               <div className="qt-reforco">
                 <strong>⚠ Só 1 rececionista de manhã</strong>
-                <small>Reforço das {REFORCO_HORAS}: Daniel ou Joel.</small>
+                <small>Reforço das {REFORCO_HORAS}: Patrícia ou Joel.</small>
               </div>
             )}
             {t.fechouCaixa.length > 0 && <footer>✓ Fechou a caixa: <strong>{t.fechouCaixa.join(', ')}</strong></footer>}

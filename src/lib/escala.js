@@ -135,7 +135,7 @@ export function pessoasPorArea(linhas) {
   })).filter(g => g.pessoas.length)
 }
 
-// Aviso da manhã: com só 1 rececionista no turno das 7h, o Daniel ou o Joel vão das 8h às 12h.
+// Aviso da manhã: com só 1 rececionista no turno das 7h, a Patrícia ou o Joel vão das 8h às 12h.
 // A app só assinala esses dias (não guarda quem vai).
 export const REFORCO_HORAS = '8h–12h'
 
