@@ -4,7 +4,7 @@
 import { sumBy } from './money.js'
 import { monthOf } from './dates.js'
 import { accountingRows, bankToRow, invoiceToRow, monthResult, yearResults } from './finance.js'
-import { MAX_DIAS, TURNOS } from './escala.js'
+import { diasComReforco, MAX_DIAS, TABELA_REFORCO, TURNOS } from './escala.js'
 
 // Tabelas que o assistente pode consultar, com os nomes que lhe mostramos e as colunas permitidas.
 export const TABELAS = {
@@ -109,7 +109,8 @@ Escala (quem trabalha):
 - Para saber quem trabalha, está de folga ou de férias num dia, usa a ferramenta escala (vem do Portal do Colaborador). Cada pessoa tem estado trabalho (com entrada, saída e turno manhã/tarde/noite), folga, ferias, feriado ou baixa. O turno da noite conta no dia em que começa (ex.: 23:00–07:00 de sábado para domingo é sábado).
 - "Hoje", "amanhã", "sábado" contam a partir da data de hoje que vem na pergunta.
 - Para dias passados, quem fechou cada turno da caixa está nos turnos da app de caixa: serve para confirmar quem esteve de facto.
-- Responde por turno (Manhã, Tarde, Noite) com as horas; junta no fim quem está de folga ou férias se for útil.`
+- Responde por turno (Manhã, Tarde, Noite) com as horas, separando Receção e Limpeza (pelo nome_turno); junta no fim quem está de folga ou férias se for útil.
+- Quando só há 1 rececionista no turno da manhã, o Daniel ou o Joel vão reforçar a receção das 8h às 12h. A ferramenta escala devolve esses dias em reforco_8h_12h, com quem vai (ou null se ainda ninguém foi marcado). Se perguntarem "quando tenho de ir" ou "quando vai o Joel", usa isto.`
 
 const filtroSchema = {
   type: 'object',
@@ -340,20 +341,26 @@ export async function resultados(supabase, input) {
 const semAcentos = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 
 // Escala do Portal do Colaborador. lerEscala({ de, ate }) é dada pela função do Netlify (precisa da chave).
-export async function escala(input, lerEscala) {
+export async function escala(input, lerEscala, supabase) {
   if (!lerEscala) return { erro: 'A escala não está disponível aqui.' }
   const r = await lerEscala({ de: input?.de, ate: input?.ate })
   if (r.erro) return { erro: r.erro }
+  let quemVai = {}
+  if (supabase) {
+    const { data } = await supabase.from(TABELA_REFORCO).select('data, pessoa').gte('data', input.de).lte('data', input.ate)
+    quemVai = Object.fromEntries((data || []).map(x => [x.data, x.pessoa]))
+  }
+  const reforco = diasComReforco(r.linhas, quemVai)
   let linhas = r.linhas
   if (input?.pessoa) linhas = linhas.filter(l => semAcentos(l.pessoa).includes(semAcentos(input.pessoa)))
   if (input?.so_quem_trabalha) linhas = linhas.filter(l => l.estado === 'trabalho')
-  return { total: linhas.length, linhas: linhas.map(({ data, pessoa, estado, entrada, saida, turno, nome_turno }) => (
+  return { total: linhas.length, reforco_8h_12h: reforco, linhas: linhas.map(({ data, pessoa, estado, entrada, saida, turno, nome_turno }) => (
     estado === 'trabalho' ? { data, pessoa, estado, entrada, saida, turno, nome_turno } : { data, pessoa, estado })) }
 }
 
 export async function correrFerramenta(supabase, name, input, cache = {}, ctx = {}) {
   try {
-    if (name === 'escala') return await escala(input, ctx.lerEscala)
+    if (name === 'escala') return await escala(input, ctx.lerEscala, supabase)
     if (name === 'consultar') {
       cache.nomes ??= await lerNomes(supabase)
       return await consultar(supabase, input, cache.nomes)

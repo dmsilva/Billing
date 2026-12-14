@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState } from 'react'
 import { useData } from '../data/DataProvider'
 import { todayIso } from '../lib/dates'
 import { lerEscala } from '../data/escala'
-import { curto, ESTADOS, maisDiasIso, pessoasPorArea, porArea, resumoDoDia, TURNOS } from '../lib/escala'
+import { curto, ESTADOS, maisDiasIso, pessoasPorArea, porArea, precisaReforco, REFORCO_HORAS, REFORCO_PESSOAS, resumoDoDia, TABELA_REFORCO, TURNOS } from '../lib/escala'
+import { supabase } from '../supabase'
+import { useToast } from '../components/ui'
 
 const DIAS_SEMANA = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado']
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro']
@@ -10,6 +12,7 @@ const dataDe = d => new Date(`${d}T00:00:00Z`)
 const diaSemana = d => DIAS_SEMANA[dataDe(d).getUTCDay()]
 const dataLonga = d => `${dataDe(d).getUTCDate()} de ${MESES[dataDe(d).getUTCMonth()]}`
 const DIAS_GRELHA = 7
+const dias0 = inicio => Array.from({ length: DIAS_GRELHA }, (_, i) => maisDiasIso(inicio, i))
 const svg = path => <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{path}</svg>
 const ICONE = {
   manha: svg(<><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></>),
@@ -38,6 +41,9 @@ export default function Escala() {
   const [dia, setDia] = useState(hoje)
   const [linhas, setLinhas] = useState(null)
   const [erro, setErro] = useState(null)
+  const [reforcos, setReforcos] = useState({}) // { 'AAAA-MM-DD': 'Daniel' | 'Joel' }
+  const [semTabela, setSemTabela] = useState(false)
+  const toast = useToast()
 
   const inicioGrelha = dia
   const fim = maisDiasIso(inicioGrelha, DIAS_GRELHA - 1)
@@ -50,6 +56,32 @@ export default function Escala() {
     })
     return () => { ativo = false }
   }, [inicioGrelha, fim])
+
+  useEffect(() => {
+    let ativo = true
+    supabase.from(TABELA_REFORCO).select('data, pessoa').gte('data', inicioGrelha).lte('data', fim).then(({ data, error }) => {
+      if (!ativo) return
+      setSemTabela(!!error)
+      setReforcos(Object.fromEntries((data || []).map(r => [r.data, r.pessoa])))
+    })
+    return () => { ativo = false }
+  }, [inicioGrelha, fim])
+
+  async function marcarReforco(data, pessoa) {
+    const antes = reforcos[data]
+    const nova = antes === pessoa ? null : pessoa
+    setReforcos(r => ({ ...r, [data]: nova }))
+    const { error } = nova
+      ? await supabase.from(TABELA_REFORCO).upsert({ data, pessoa: nova, atualizado_em: new Date().toISOString() }, { onConflict: 'data' })
+      : await supabase.from(TABELA_REFORCO).delete().eq('data', data)
+    if (error) {
+      setReforcos(r => ({ ...r, [data]: antes }))
+      toast(semTabela ? 'Falta correr o SQL 23 (reforço da manhã) no Supabase.' : error.message, 'bad')
+    }
+  }
+
+  const reforcoDia = linhas ? precisaReforco(linhas, dia) : false
+  const diasSemReforco = linhas ? dias0(inicioGrelha).filter(d => precisaReforco(linhas, d) && !reforcos[d]).length : 0
 
   const resumo = useMemo(() => resumoDoDia(linhas || [], dia, caixas || []), [linhas, dia, caixas])
   const dias = useMemo(() => Array.from({ length: DIAS_GRELHA }, (_, i) => maisDiasIso(inicioGrelha, i)), [inicioGrelha])
@@ -92,6 +124,19 @@ export default function Escala() {
                 </div>
               ))
                 : <div className="qt-vazio">Ninguém neste turno</div>}
+            {t.turno === 'manha' && reforcoDia && !aCarregar && (
+              <div className={`qt-reforco ${reforcos[dia] ? 'ok' : ''}`}>
+                <div>
+                  <strong>{reforcos[dia] ? `Reforço ${REFORCO_HORAS}: ${reforcos[dia]}` : `Só 1 rececionista de manhã`}</strong>
+                  <small>{reforcos[dia] ? 'Carrega no nome para trocar ou tirar.' : `Precisa de reforço das ${REFORCO_HORAS}. Quem vai?`}</small>
+                </div>
+                <div className="qt-reforco-botoes">
+                  {REFORCO_PESSOAS.map(p => (
+                    <button key={p} className={reforcos[dia] === p ? 'ativo' : ''} onClick={() => marcarReforco(dia, p)}>{p}</button>
+                  ))}
+                </div>
+              </div>
+            )}
             {t.fechouCaixa.length > 0 && <footer>✓ Fechou a caixa: <strong>{t.fechouCaixa.join(', ')}</strong></footer>}
           </section>
         ))}
@@ -108,7 +153,10 @@ export default function Escala() {
 
       <section className="qt-semana">
         <header>
-          <h3>Os próximos {DIAS_GRELHA} dias</h3>
+          <div>
+            <h3>Os próximos {DIAS_GRELHA} dias</h3>
+            {diasSemReforco > 0 && <small className="qt-alerta">{diasSemReforco} {diasSemReforco === 1 ? 'dia precisa' : 'dias precisam'} de reforço das {REFORCO_HORAS} sem ninguém marcado</small>}
+          </div>
           <div className="qt-legenda">
             {Object.entries(TURNOS).map(([k, v]) => <span key={k} className={`qt-cel qt-${k}`}>{v}</span>)}
             <span className="qt-cel qt-ausente">Folga / férias</span>
@@ -136,7 +184,23 @@ export default function Escala() {
                   )
                 })}
               </tr>
-            ))]) : <tr><td colSpan={DIAS_GRELHA + 1} className="qt-vazio">{aCarregar ? 'A ler…' : 'Sem escala para estes dias.'}</td></tr>}</tbody>
+            )),
+              ...(g.area === 'rececao' ? [
+                <tr key="reforco" className="qt-reforco-linha">
+                  <td className="qt-quem"><span className="qt-avatar pequeno">+</span>Reforço {REFORCO_HORAS}</td>
+                  {dias.map(d => {
+                    const precisa = precisaReforco(linhas || [], d)
+                    return (
+                      <td key={d} className={d === dia ? 'sel' : ''}>
+                        {precisa && (reforcos[d]
+                          ? <button className="qt-cel qt-reforco-cel ok" onClick={() => setDia(d)} title="Ver o dia para trocar">{reforcos[d]}</button>
+                          : <button className="qt-cel qt-reforco-cel falta" onClick={() => setDia(d)} title="Só 1 rececionista de manhã: ver o dia para marcar quem vai">Falta</button>)}
+                      </td>
+                    )
+                  })}
+                </tr>,
+              ] : []),
+            ]) : <tr><td colSpan={DIAS_GRELHA + 1} className="qt-vazio">{aCarregar ? 'A ler…' : 'Sem escala para estes dias.'}</td></tr>}</tbody>
           </table>
         </div>
       </section>
