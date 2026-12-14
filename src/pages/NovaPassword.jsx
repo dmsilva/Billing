@@ -8,6 +8,8 @@ export default function NovaPassword() {
   const nav = useNavigate()
   const [password, setPassword] = useState('')
   const [msg, setMsg] = useState(null)
+  // Link já usado ou expirado: o Supabase devolve o erro no endereço em vez de abrir a sessão.
+  const linkError = !session && /error=|error_code=/.test(window.location.hash + window.location.search)
 
   async function submit(e) {
     e.preventDefault()
@@ -22,7 +24,9 @@ export default function NovaPassword() {
       <form className="auth-card" onSubmit={submit}>
         <div className="brand dark"><strong>Fatura <span>Chalet</span></strong></div>
         <h2>Definir palavra-passe</h2>
-        {!session && <div className="notice">A abrir a sessão a partir do link do email…</div>}
+        {linkError
+          ? <div className="notice bad">Este link já não é válido. Volta à <a href="/">página de entrada</a>, escreve o teu email e carrega em “Criar ou recuperar palavra-passe” para receberes um novo.</div>
+          : !session && <div className="notice">A abrir a sessão a partir do link do email…</div>}
         <label>Nova palavra-passe<input type="password" autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} /></label>
         <button className="primary full" disabled={!session}>Guardar</button>
         {msg && <div className={`notice ${msg.tone}`}>{msg.text}</div>}

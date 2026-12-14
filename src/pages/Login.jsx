@@ -22,7 +22,7 @@ export default function Login() {
   async function forgot() {
     if (!email.trim()) return setMsg({ tone: 'bad', text: 'Escreve primeiro o teu email.' })
     const { error } = await resetPassword(email.trim())
-    setMsg(error ? { tone: 'bad', text: error.message } : { tone: 'ok', text: 'Enviámos um email com o link para definir uma nova palavra-passe.' })
+    setMsg(error ? { tone: 'bad', text: error.message } : { tone: 'ok', text: 'Enviámos um email com o link para criares a tua palavra-passe. Abre-o neste aparelho.' })
   }
 
   return (
@@ -34,7 +34,7 @@ export default function Login() {
         <label>Email<input type="email" autoComplete="username" value={email} onChange={e => setEmail(e.target.value)} required /></label>
         <label>Palavra-passe<input type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} required /></label>
         <button className="primary full" disabled={busy}>{busy ? 'A entrar…' : 'Entrar'}</button>
-        <button type="button" className="link-btn" onClick={forgot}>Esqueci-me da palavra-passe</button>
+        <button type="button" className="link-btn" onClick={forgot}>Criar ou recuperar palavra-passe</button>
         {msg && <div className={`notice ${msg.tone}`}>{msg.text}</div>}
       </form>
     </div>
