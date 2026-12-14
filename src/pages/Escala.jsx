@@ -1,13 +1,36 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Empty, Panel } from '../components/ui'
 import { useData } from '../data/DataProvider'
-import { formatDate, todayIso } from '../lib/dates'
+import { todayIso } from '../lib/dates'
 import { lerEscala } from '../data/escala'
-import { curto, maisDiasIso, resumoDoDia, TURNOS } from '../lib/escala'
+import { curto, ESTADOS, maisDiasIso, resumoDoDia, TURNOS } from '../lib/escala'
 
-const DIAS_SEMANA = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb']
-const diaSemana = data => DIAS_SEMANA[new Date(`${data}T00:00:00Z`).getUTCDay()]
+const DIAS_SEMANA = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado']
+const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro']
+const dataDe = d => new Date(`${d}T00:00:00Z`)
+const diaSemana = d => DIAS_SEMANA[dataDe(d).getUTCDay()]
+const dataLonga = d => `${dataDe(d).getUTCDate()} de ${MESES[dataDe(d).getUTCMonth()]}`
 const DIAS_GRELHA = 7
+const svg = path => <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{path}</svg>
+const ICONE = {
+  manha: svg(<><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></>),
+  tarde: svg(<><path d="M17 18a5 5 0 0 0-10 0" /><path d="M12 9V3M4.2 10.2l1.4 1.4M1 18h2M21 18h2M18.4 11.6l1.4-1.4M23 22H1" /></>),
+  noite: svg(<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />),
+}
+const HORAS = { manha: 'até ao meio-dia', tarde: 'a partir do meio-dia', noite: 'das 21h às 5h' }
+const iniciais = nome => nome.split(/\s+/).filter(Boolean).slice(0, 2).map(p => p[0]).join('').toUpperCase()
+
+function Pessoa({ p }) {
+  return (
+    <li className="qt-pessoa">
+      <span className="qt-avatar">{iniciais(p.pessoa)}</span>
+      <span className="qt-nome">
+        <strong>{p.pessoa}</strong>
+        {p.nome_turno && <small>{p.nome_turno}</small>}
+      </span>
+      <span className="qt-horas">{p.entrada}<i>–</i>{p.saida}</span>
+    </li>
+  )
+}
 
 export default function Escala() {
   const { caixa_app_turnos: caixas } = useData()
@@ -16,69 +39,106 @@ export default function Escala() {
   const [linhas, setLinhas] = useState(null)
   const [erro, setErro] = useState(null)
 
-  const fim = maisDiasIso(dia, DIAS_GRELHA - 1)
+  const inicioGrelha = dia
+  const fim = maisDiasIso(inicioGrelha, DIAS_GRELHA - 1)
   useEffect(() => {
     let ativo = true
     setLinhas(null)
-    lerEscala(dia, fim).then(r => {
+    lerEscala(inicioGrelha, fim).then(r => {
       if (!ativo) return
       if (r.error) { setErro(r); setLinhas([]) } else { setErro(null); setLinhas(r.linhas) }
     })
     return () => { ativo = false }
-  }, [dia, fim])
+  }, [inicioGrelha, fim])
 
   const resumo = useMemo(() => resumoDoDia(linhas || [], dia, caixas || []), [linhas, dia, caixas])
-  const dias = useMemo(() => Array.from({ length: DIAS_GRELHA }, (_, i) => maisDiasIso(dia, i)), [dia])
-  const pessoas = useMemo(() => [...new Set((linhas || []).filter(l => l.estado === 'trabalho').map(l => l.pessoa))].sort((a, b) => a.localeCompare(b)), [linhas])
+  const dias = useMemo(() => Array.from({ length: DIAS_GRELHA }, (_, i) => maisDiasIso(inicioGrelha, i)), [inicioGrelha])
+  // Pessoas da grelha pela ordem do primeiro turno da semana (manhã, tarde, noite) e depois pelo nome.
+  const pessoas = useMemo(() => {
+    const ordem = { manha: 0, tarde: 1, noite: 2 }
+    const primeiro = new Map()
+    for (const l of linhas || []) if (l.estado === 'trabalho' && !primeiro.has(l.pessoa)) primeiro.set(l.pessoa, ordem[l.turno] ?? 3)
+    return [...primeiro.keys()].sort((a, b) => primeiro.get(a) - primeiro.get(b) || a.localeCompare(b))
+  }, [linhas])
   const celula = (pessoa, data) => (linhas || []).find(l => l.pessoa === pessoa && l.data === data)
+  const aCarregar = linhas === null
 
   return (
-    <>
-      <Panel title="Quem trabalha" hint="A escala vem do Portal do Colaborador (só leitura). Nos dias passados aparece também quem fechou a caixa na app da receção."
-        actions={<div className="actions" style={{ margin: 0 }}>
-          <button className="secondary" onClick={() => setDia(maisDiasIso(dia, -1))} aria-label="Dia anterior">◀</button>
-          <input type="date" value={dia} onChange={e => e.target.value && setDia(e.target.value)} aria-label="Dia" />
-          <button className="secondary" onClick={() => setDia(maisDiasIso(dia, 1))} aria-label="Dia seguinte">▶</button>
-          {dia !== hoje && <button className="link-btn" onClick={() => setDia(hoje)}>Hoje</button>}
-        </div>}>
-        <h3 style={{ margin: '0 0 10px' }}>{diaSemana(dia)}, {formatDate(dia)}{dia === hoje ? ' · hoje' : ''}</h3>
-        {erro && <div className={`notice ${erro.configurar ? 'warn' : 'bad'}`}>{erro.error}</div>}
-        {linhas === null && <p className="muted">A ler a escala…</p>}
-        {linhas && !erro && !resumo.temEscala && <div className="notice">O Portal do Colaborador ainda não tem escala para este dia.</div>}
-        {resumo.temEscala && (
-          <div className="cash-shift-summary">
-            {resumo.turnos.map(t => (
-              <div key={t.turno}>
-                <span>{t.nome}</span>
-                {t.pessoas.length ? t.pessoas.map(p => (
-                  <strong key={p.pessoa}>{p.pessoa} <small className="muted">{p.entrada}–{p.saida}{p.nome_turno ? ` · ${p.nome_turno}` : ''}</small></strong>
-                )) : <strong className="muted">Ninguém</strong>}
-                {t.fechouCaixa.length > 0 && <small className="muted">Fechou a caixa: {t.fechouCaixa.join(', ')}</small>}
-              </div>
-            ))}
-          </div>
-        )}
-        {!resumo.temEscala && resumo.turnos.some(t => t.fechouCaixa.length) && (
-          <p>Fechou a caixa: {resumo.turnos.filter(t => t.fechouCaixa.length).map(t => `${t.nome}: ${t.fechouCaixa.join(', ')}`).join(' · ')}</p>
-        )}
-        {resumo.ausentes.length > 0 && (
-          <p className="muted">{resumo.ausentes.map(a => `${a.nome}: ${a.pessoas.join(', ')}`).join(' · ')}</p>
-        )}
-      </Panel>
+    <div className="qt">
+      <div className="qt-topo">
+        <div>
+          <div className="qt-eyebrow">{dia === hoje ? 'Hoje' : dia === maisDiasIso(hoje, 1) ? 'Amanhã' : dia === maisDiasIso(hoje, -1) ? 'Ontem' : diaSemana(dia)}</div>
+          <h2>{diaSemana(dia)}, {dataLonga(dia)}</h2>
+          <p>{aCarregar ? 'A ler a escala…' : resumo.temEscala ? `${resumo.total} ${resumo.total === 1 ? 'pessoa a trabalhar' : 'pessoas a trabalhar'}` : 'Sem escala para este dia'}</p>
+        </div>
+        <div className="qt-nav">
+          <button onClick={() => setDia(maisDiasIso(dia, -1))} aria-label="Dia anterior">‹</button>
+          <button className={dia === hoje ? 'ativo' : ''} onClick={() => setDia(hoje)}>Hoje</button>
+          <button onClick={() => setDia(maisDiasIso(dia, 1))} aria-label="Dia seguinte">›</button>
+          <input type="date" value={dia} onChange={e => e.target.value && setDia(e.target.value)} aria-label="Escolher dia" />
+        </div>
+      </div>
 
-      <Panel title={`Próximos ${DIAS_GRELHA} dias`} hint="Horas de entrada e saída de cada pessoa. Clica num dia para o ver em cima.">
-        <div className="tablewrap"><table className="mini-table">
-          <thead><tr><th>Pessoa</th>{dias.map(d => (
-            <th key={d} style={{ cursor: 'pointer', textAlign: 'center' }} onClick={() => setDia(d)}>{diaSemana(d)} {d.slice(8, 10)}/{d.slice(5, 7)}</th>
-          ))}</tr></thead>
-          <tbody>{pessoas.length ? pessoas.map(p => (
-            <tr key={p}><td><strong>{p}</strong></td>{dias.map(d => {
-              const l = celula(p, d)
-              return <td key={d} style={{ textAlign: 'center', whiteSpace: 'nowrap' }} className={l?.estado === 'trabalho' ? '' : 'muted'} title={l?.turno ? `${TURNOS[l.turno]}${l.nome_turno ? ` · ${l.nome_turno}` : ''}` : ''}>{curto(l)}</td>
-            })}</tr>
-          )) : <Empty colSpan={DIAS_GRELHA + 1}>{linhas === null ? 'A ler…' : 'Sem escala para estes dias.'}</Empty>}</tbody>
-        </table></div>
-      </Panel>
-    </>
+      {erro && <div className={`notice ${erro.configurar ? 'warn' : 'bad'}`}>{erro.error}</div>}
+
+      <div className="qt-turnos">
+        {resumo.turnos.map(t => (
+          <section key={t.turno} className={`qt-turno qt-${t.turno}`}>
+            <header>
+              <span className="qt-icone">{ICONE[t.turno]}</span>
+              <div><h3>{t.nome}</h3><small>{HORAS[t.turno]}</small></div>
+              <span className="qt-conta">{t.pessoas.length}</span>
+            </header>
+            {aCarregar ? <div className="qt-vazio">A ler…</div>
+              : t.pessoas.length ? <ul>{t.pessoas.map(p => <Pessoa key={p.pessoa} p={p} />)}</ul>
+                : <div className="qt-vazio">Ninguém neste turno</div>}
+            {t.fechouCaixa.length > 0 && <footer>✓ Fechou a caixa: <strong>{t.fechouCaixa.join(', ')}</strong></footer>}
+          </section>
+        ))}
+      </div>
+
+      {resumo.ausentes.length > 0 && (
+        <div className="qt-ausentes">
+          <span className="qt-rotulo">Não trabalham</span>
+          {resumo.ausentes.map(a => a.pessoas.map(p => (
+            <span key={`${a.estado}-${p}`} className={`qt-chip qt-${a.estado}`}>{p}<small>{a.nome}</small></span>
+          )))}
+        </div>
+      )}
+
+      <section className="qt-semana">
+        <header>
+          <h3>Os próximos {DIAS_GRELHA} dias</h3>
+          <div className="qt-legenda">
+            {Object.entries(TURNOS).map(([k, v]) => <span key={k} className={`qt-cel qt-${k}`}>{v}</span>)}
+            <span className="qt-cel qt-ausente">Folga / férias</span>
+          </div>
+        </header>
+        <div className="tablewrap">
+          <table>
+            <thead><tr><th />{dias.map(d => (
+              <th key={d} className={`${d === dia ? 'sel' : ''} ${d === hoje ? 'hoje' : ''}`} onClick={() => setDia(d)}>
+                <span>{diaSemana(d).slice(0, 3)}</span><strong>{dataDe(d).getUTCDate()}</strong>
+              </th>
+            ))}</tr></thead>
+            <tbody>{pessoas.length ? pessoas.map(p => (
+              <tr key={p}>
+                <td className="qt-quem"><span className="qt-avatar pequeno">{iniciais(p)}</span>{p}</td>
+                {dias.map(d => {
+                  const l = celula(p, d)
+                  const classe = !l ? '' : l.estado === 'trabalho' ? `qt-${l.turno}` : `qt-ausente qt-${l.estado}`
+                  return (
+                    <td key={d} className={d === dia ? 'sel' : ''}>
+                      {l && <span className={`qt-cel ${classe}`} title={l.nome_turno || ESTADOS[l.estado] || ''}>{curto(l)}</span>}
+                    </td>
+                  )
+                })}
+              </tr>
+            )) : <tr><td colSpan={DIAS_GRELHA + 1} className="qt-vazio">{aCarregar ? 'A ler…' : 'Sem escala para estes dias.'}</td></tr>}</tbody>
+          </table>
+        </div>
+      </section>
+      <p className="qt-nota">A escala vem do Portal do Colaborador. Nos dias que já passaram aparece também quem fechou cada turno da caixa.</p>
+    </div>
   )
 }
