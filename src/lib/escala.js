@@ -135,10 +135,8 @@ export function pessoasPorArea(linhas) {
   })).filter(g => g.pessoas.length)
 }
 
-// Reforço da manhã: com só 1 rececionista no turno das 7h, o Daniel ou o Joel vão das 8h às 12h.
-// Quem vai fica na tabela reforco_manha (supabase/23_reforco_manha.sql).
-export const TABELA_REFORCO = 'reforco_manha'
-export const REFORCO_PESSOAS = ['Daniel', 'Joel']
+// Aviso da manhã: com só 1 rececionista no turno das 7h, o Daniel ou o Joel vão das 8h às 12h.
+// A app só assinala esses dias (não guarda quem vai).
 export const REFORCO_HORAS = '8h–12h'
 
 // Rececionistas que entram de manhã cedo (antes das 9h) nesse dia.
@@ -152,12 +150,11 @@ export function precisaReforco(linhas, data) {
   return linhas.some(l => l.data === data) && rececionistasDaManha(linhas, data).length <= 1
 }
 
-// Para o Perguntar: dias com reforço necessário e quem vai ({ data: pessoa }).
-export function diasComReforco(linhas, quemVai = {}) {
+// Para o Perguntar: dias com só 1 rececionista de manhã.
+export function diasComReforco(linhas) {
   const dias = [...new Set(linhas.map(l => l.data))].sort()
   return dias.filter(d => precisaReforco(linhas, d)).map(d => ({
     data: d,
     rececionistas_de_manha: rececionistasDaManha(linhas, d).map(l => l.pessoa),
-    quem_vai_8h_12h: quemVai[d] || null,
   }))
 }

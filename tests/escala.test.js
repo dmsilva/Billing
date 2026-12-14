@@ -125,6 +125,6 @@ describe('reforço da manhã', async () => {
     expect(precisaReforco(linhas, '2026-12-14')).toBe(false)
     expect(precisaReforco(linhas, '2026-12-15')).toBe(true)
     expect(precisaReforco(linhas, '2026-12-20')).toBe(false) // sem escala
-    expect(diasComReforco(linhas, { '2026-12-15': 'Joel' })).toEqual([{ data: '2026-12-15', rececionistas_de_manha: ['René'], quem_vai_8h_12h: 'Joel' }])
+    expect(diasComReforco(linhas)).toEqual([{ data: '2026-12-15', rececionistas_de_manha: ['René'] }])
   })
 })
