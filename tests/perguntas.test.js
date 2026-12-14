@@ -24,7 +24,7 @@ describe('validação das consultas', () => {
     expect(value).toMatchObject({ limite: 100, ordenar: 'data_mov', descendente: true })
   })
   it('as ferramentas descrevem todas as tabelas', () => {
-    expect(TOOLS.map(t => t.name)).toEqual(['consultar', 'resultados'])
+    expect(TOOLS.map(t => t.name)).toEqual(['consultar', 'escala', 'resultados'])
     expect(TOOLS[0].description).toContain('caixa_diaria')
   })
 })
