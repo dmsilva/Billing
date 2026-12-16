@@ -43,6 +43,9 @@ export const PAGES = [
     { path: '/faturas-email', label: 'Do email', badge: 'email', sub: 'PDFs de faturas que chegam ao email · rever e gravar' },
     { path: '/por-liquidar', label: 'Por pagar', badge: 'por-liquidar', sub: 'Faturas ainda por pagar e pagamentos agrupados' },
   ] },
+  { label: 'Taxa turística', icon: '⌂', title: 'Taxa turística', tabs: [
+    { path: '/taxa-turistica', label: 'Taxa turística', sub: 'Declaração mensal ao Município de Lisboa · valores da app de caixa, declaração e comprovativo' },
+  ] },
   { label: 'Categorias e regras', icon: '⚙', title: 'Categorias e regras', tabs: [
     { path: '/editar-categorias', label: 'Categorias e regras', sub: 'Classificar as saídas CGD · regras por fornecedor' },
   ] },
