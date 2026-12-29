@@ -5,6 +5,7 @@ import {
   limpezaNoDia, novoMes, preencher, coberturaRececao, periodoDoMes,
 } from '../src/lib/horario.js'
 import { contarHorario, lerHorario } from '../src/lib/ordenados.js'
+import { lerPedidosTexto } from '../src/lib/pedidosTexto.js'
 
 const janeiro = async () => importarFolha((await workbookJaneiro()).worksheets[0], '2027-01')
 
@@ -106,6 +107,40 @@ describe('horário dos colaboradores', () => {
     expect(juan.filter(([d]) => !ehFds(d)).every(([, c]) => c.entrada === '08:00' && c.saida === '12:00')).toBe(true)
     expect(juan.filter(([d]) => !ehFds(d)).length).toBeGreaterThanOrEqual(3)
     expect(avisos(p).filter(a => a.grave)).toEqual([])
+  })
+
+  it('limpeza: Galia sempre às 7h e de folga à sexta, mais uma às 7h, as outras às 9h, 8h só com mais de 4', async () => {
+    const jan = preencher(await janeiro())
+    const f = novoMes('2027-02', jan)
+    const p = preencher(f)
+    const limpeza = p.equipa.filter(x => x.area === 'limpeza')
+    for (const d of datasEntre('2027-02-01', '2027-02-28')) {
+      const g = p.celulas['Galia'][d]
+      if (new Date(`${d}T00:00:00Z`).getUTCDay() === 5) expect(g.estado, d).toBe('folga')
+      else if (g.estado === 'trabalho') expect(g.entrada, d).toBe('07:00')
+      const hoje = limpeza.map(x => ({ x, c: p.celulas[x.nome][d] })).filter(({ c }) => c?.estado === 'trabalho')
+      const as7 = hoje.filter(({ c }) => c.entrada === '07:00')
+      expect(as7.every(({ x }) => ['Galia', 'Anilta', 'Joelma', 'Dakshina'].includes(x.nome)), d).toBe(true)
+      expect(as7.length, d).toBeLessThanOrEqual(2)
+      const as8 = hoje.filter(({ c }) => c.entrada === '08:00').length
+      expect(as8, d).toBe(hoje.length > 4 ? 1 : 0)
+      expect(hoje.every(({ c }) => ['07:00', '08:00', '09:00'].includes(c.entrada)), d).toBe(true)
+    }
+    const abertura = avisos(p).filter(a => a.tipo === 'abertura' && a.data >= '2027-02-01')
+    expect(abertura).toEqual([])
+  })
+
+  it('lê os pedidos escritos à mão', async () => {
+    const f = novoMes('2027-02', preencher(await janeiro()))
+    const r = lerPedidosTexto('Nadia folga a 19, Galina férias de 7 a 13\nRené não pode 3 e 4. Erik prefere manhãs de 1 a 15; Joelma e Silvia folga às sextas\nJuan pode vir às 8h dia 10\nO Guilherme gostava de ir ao médico', f)
+    const so = (pessoa, tipo) => r.pedidos.filter(x => x.pessoa === pessoa && x.tipo === tipo).map(x => [x.de, x.ate])
+    expect(so('Nádia', 'folga')).toEqual([['2027-02-19', '2027-02-19']])
+    expect(so('Galia', 'ferias')).toEqual([['2027-02-07', '2027-02-13']])
+    expect(so('René', 'indisponivel')).toEqual([['2027-02-03', '2027-02-04']])
+    expect(so('Erik', 'M')).toEqual([['2027-02-01', '2027-02-15']])
+    expect(so('Joelma', 'folga').map(x => x[0])).toEqual(['2027-02-05', '2027-02-12', '2027-02-19', '2027-02-26'])
+    expect(so('Silvia', 'folga')).toHaveLength(4)
+    expect(r.naoPercebi.map(x => x.texto)).toEqual(['Juan pode vir às 8h dia 10', 'Guilherme gostava de ir ao médico'])
   })
 
   it('descarrega no formato do horário, que a página Ordenados lê', async () => {

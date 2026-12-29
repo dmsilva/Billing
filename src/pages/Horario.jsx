@@ -2,10 +2,11 @@ import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../supabase'
 import { Modal, Panel, useToast } from '../components/ui'
 import {
-  AREAS, avisos as calcAvisos, capacidade, celulaDeTexto, comContexto, coberturaRececao, curtaHora, datasEntre, diaDoMes, diaSemana, ehAlta, ehFds, ehFeriado,
-  estadoPedidos, exportarExcel, HORARIOS_LIMPEZA, importarExcel, limpezaNoDia, limparAutomatico, marcarIntervalo, nomeDoMes, novaPessoa, novoMes,
-  precisaLimpeza, precisaRececao, resumoPessoa, sugerir, textoCelula, tipoTurno, TIPOS_PEDIDO, TURNOS_RECECAO,
+  abreAs7, AREAS, avisos as calcAvisos, capacidade, celulaDeTexto, comContexto, coberturaRececao, curtaHora, datasEntre, diaDoMes, diaSemana, ehAlta, ehFds, ehFeriado,
+  estadoPedidos, exportarExcel, folgasFixas, HORARIOS_LIMPEZA, importarExcel, limpezaNoDia, limparAutomatico, marcarIntervalo, nomeDoMes, novaPessoa, novoMes,
+  precisaLimpeza, precisaRececao, regrasLimpeza, resumoPessoa, sugerir, textoCelula, tipoTurno, TIPOS_PEDIDO, TURNOS_RECECAO,
 } from '../lib/horario'
+import { lerPedidosTexto } from '../lib/pedidosTexto'
 
 const TABELA = 'horarios'
 const mesSeguinte = () => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + 1); return d.toISOString().slice(0, 7) }
@@ -70,7 +71,7 @@ function Equipa({ h, onChange }) {
     <>
       <div className="tablewrap">
         <table className="hz-equipa">
-          <thead><tr><th>Pessoa</th><th>Área</th><th>Entra na proposta</th><th>Dias por semana</th><th>Só quando faltar alguém</th><th>Reforço 8h–12h</th><th>Noturno</th><th>Turnos / horário habitual</th></tr></thead>
+          <thead><tr><th>Pessoa</th><th>Área</th><th>Entra na proposta</th><th>Dias por semana</th><th>Só quando faltar alguém</th><th>Reforço 8h–12h</th><th>Noturno</th><th>Turnos / horário habitual</th><th>Limpeza: às 7h</th><th>Folga fixa</th></tr></thead>
           <tbody>{h.equipa.map(p => (
             <tr key={p.nome} className={p.ativo === false ? 'row-muted' : ''}>
               <td><strong>{p.nome}</strong></td>
@@ -94,6 +95,12 @@ function Equipa({ h, onChange }) {
                   {' '}Fim de semana <input type="time" value={p.habitualFds?.entrada || ''} onChange={e => muda(p.nome, { habitualFds: { ...p.habitualFds, entrada: e.target.value } })} />–<input type="time" value={p.habitualFds?.saida || ''} onChange={e => muda(p.nome, { habitualFds: { ...p.habitualFds, saida: e.target.value } })} />
                 </span>}
               </td>
+              <td>{p.area === 'limpeza' && <select value={abreAs7(p)} title="Às 7h entram as precisas para os pequenos-almoços; as outras às 9h" onChange={e => muda(p.nome, { abre: e.target.value })}>
+                <option value="sempre">Entra sempre às 7h</option><option value="pode">Pode entrar às 7h</option><option value="nao">Não (8h ou 9h)</option>
+              </select>}</td>
+              <td className="hz-nowrap">{['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'].map((n, i) => (
+                <label key={n} className="check-inline" style={{ marginRight: 4 }}><input type="checkbox" checked={folgasFixas(p).includes(i)} onChange={e => muda(p.nome, { folgaFixa: e.target.checked ? [...folgasFixas(p), i] : folgasFixas(p).filter(x => x !== i) })} />{n}</label>
+              ))}</td>
             </tr>
           ))}</tbody>
         </table>
@@ -108,6 +115,7 @@ function Equipa({ h, onChange }) {
         <label>Receção, dia de semana: manhã <input type="number" min="0" value={regras.rececao.normal.M} onChange={e => mudaRegra({ rececao: { ...regras.rececao, normal: { ...regras.rececao.normal, M: num(e.target.value) } } })} /> tarde <input type="number" min="0" value={regras.rececao.normal.T} onChange={e => mudaRegra({ rececao: { ...regras.rececao, normal: { ...regras.rececao.normal, T: num(e.target.value) } } })} /> noite <input type="number" min="0" value={regras.rececao.normal.N} onChange={e => mudaRegra({ rececao: { ...regras.rececao, normal: { ...regras.rececao.normal, N: num(e.target.value) } } })} /></label>
         <label>Receção, fim de semana, feriado e verão: manhã <input type="number" min="0" value={regras.rececao.alta.M} onChange={e => mudaRegra({ rececao: { ...regras.rececao, alta: { ...regras.rececao.alta, M: num(e.target.value) } } })} /> tarde <input type="number" min="0" value={regras.rececao.alta.T} onChange={e => mudaRegra({ rececao: { ...regras.rececao, alta: { ...regras.rececao.alta, T: num(e.target.value) } } })} /> noite <input type="number" min="0" value={regras.rececao.alta.N} onChange={e => mudaRegra({ rececao: { ...regras.rececao, alta: { ...regras.rececao.alta, N: num(e.target.value) } } })} /></label>
         <label>Limpeza, mínimo por dia: semana <input type="number" min="0" value={regras.limpeza.semana} onChange={e => mudaRegra({ limpeza: { ...regras.limpeza, semana: num(e.target.value) } })} /> fim de semana <input type="number" min="0" value={regras.limpeza.fds} onChange={e => mudaRegra({ limpeza: { ...regras.limpeza, fds: num(e.target.value) } })} /></label>
+        <label>Limpeza, às 7h (pequenos-almoços) <input type="number" min="0" value={regrasLimpeza(h).abertura} onChange={e => mudaRegra({ limpeza: { ...regrasLimpeza(h), abertura: num(e.target.value) } })} /> · uma às 8h só com mais de <input type="number" min="0" value={regrasLimpeza(h).oitoSeMaisDe} onChange={e => mudaRegra({ limpeza: { ...regrasLimpeza(h), oitoSeMaisDe: num(e.target.value) } })} /> no dia; as outras às 9h</label>
         <label>Dias em que a gerência não pode fazer o reforço das 8h: {['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'].map((n, i) => (
           <span key={n} className="check-inline" style={{ marginLeft: 6 }}><input type="checkbox" checked={(regras.diasSemGerencia || []).includes(i)} onChange={e => mudaRegra({ diasSemGerencia: e.target.checked ? [...(regras.diasSemGerencia || []), i] : (regras.diasSemGerencia || []).filter(x => x !== i) })} />{n}</span>
         ))}</label>
@@ -135,8 +143,40 @@ function Pedidos({ h, onChange }) {
     onChange({ ...h, pedidos: h.pedidos.filter(x => x.id !== id), celulas })
   }
   const datas = x => (x.ate && x.ate !== x.de ? `${fmtData(x.de)} a ${fmtData(x.ate)}` : fmtData(x.de))
+  const [texto, setTexto] = useState('')
+  const lidos = useMemo(() => (texto.trim() ? lerPedidosTexto(texto, h) : null), [texto, h])
+  const juntarLidos = (depoisSugerir) => {
+    const base = Date.now().toString(36)
+    const novos = lidos.pedidos.map((x, i) => ({ ...x, id: `p${base}${i}` }))
+    const h2 = { ...h, pedidos: [...(h.pedidos || []), ...novos] }
+    onChange(depoisSugerir ? sugerir(h2) : h2)
+    setTexto('')
+  }
   return (
     <>
+      <div className="hz-escrever">
+        <label>Escrever os pedidos, um por linha (ou separados por vírgula)
+          <textarea rows={4} value={texto} onChange={e => setTexto(e.target.value)} placeholder={'Nádia folga a 19\nGalia férias de 7 a 13, René não pode 3 e 4\nErik prefere manhãs de 1 a 15\nJoelma folga às sextas'} />
+        </label>
+        <p className="muted small">Percebe: folga, férias, não pode, prefere manhã/tarde/noite; dias como 19, 19/02, de 7 a 13, 3 e 4, às sextas, fim de semana. Vês aqui o que a app percebeu antes de entrar.</p>
+        {lidos && (
+          <div className="hz-lidos">
+            {lidos.pedidos.length > 0 && (
+              <table className="mini-table">
+                <thead><tr><th>Quem</th><th>Pedido</th><th>Dias</th><th>Escrito</th></tr></thead>
+                <tbody>{lidos.pedidos.map((x, i) => <tr key={i}><td><strong>{x.pessoa}</strong></td><td>{TIPOS_PEDIDO[x.tipo]}</td><td>{datas(x)}</td><td className="muted">{x.nota}</td></tr>)}</tbody>
+              </table>
+            )}
+            {lidos.naoPercebi.map((x, i) => <div key={i} className="danger-text small">✗ “{x.texto}”: {x.motivo}. Escreve de outra maneira ou junta à mão em baixo.</div>)}
+            {lidos.pedidos.length > 0 && (
+              <div className="hz-outro" style={{ marginTop: 8 }}>
+                <button className="primary" onClick={() => juntarLidos(true)}>Juntar {lidos.pedidos.length} {lidos.pedidos.length === 1 ? 'pedido' : 'pedidos'} e sugerir horário</button>
+                <button className="secondary" onClick={() => juntarLidos(false)}>Só juntar</button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
       <div className="hz-outro">
         <label>Quem<select value={novo.pessoa} onChange={e => setNovo({ ...novo, pessoa: e.target.value })}>{pessoas.map(p => <option key={p.nome} value={p.nome}>{p.nome}</option>)}</select></label>
         <label>Pedido<select value={novo.tipo} onChange={e => setNovo({ ...novo, tipo: e.target.value })}>{Object.entries(TIPOS_PEDIDO).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
