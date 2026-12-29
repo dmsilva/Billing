@@ -32,6 +32,7 @@ const SalariosBanco = lazy(() => import('./pages/SalariosBanco'))
 const Dividas = lazy(() => import('./pages/Dividas'))
 const Perguntar = lazy(() => import('./pages/Perguntar'))
 const Escala = lazy(() => import('./pages/Escala'))
+const Horario = lazy(() => import('./pages/Horario'))
 const TaxaTuristica = lazy(() => import('./pages/TaxaTuristica'))
 
 const Loading = () => <div className="center-screen"><div className="spinner" />A carregar…</div>
@@ -85,6 +86,7 @@ function Gate() {
             <Route path="analise" element={<Analise />} />
             <Route path="perguntar" element={<Perguntar />} />
             <Route path="quem-trabalha" element={<Escala />} />
+            <Route path="horario" element={<Horario />} />
             <Route path="movimentos" element={<Movimentos />} />
             <Route path="entradas" element={<Entradas />} />
             <Route path="faturas" element={<Faturas />} />
