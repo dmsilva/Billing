@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Empty, Modal, Panel, useToast } from '../components/ui'
 import { COLUNAS, corrigir, dadosDoFicheiro, gerarExcel, gerarPdf, juntarAjudasCusto, lerMesesDoFicheiro, lerOrdenados, nomeMes, qtd, qtdHorario } from '../lib/ordenados'
-import { calcularMapa, lerGuardado, mesmaPessoa } from '../lib/mapaKms'
+import { avisoMapa, calcularMapa, lerGuardado, mesmaPessoa } from '../lib/mapaKms'
 import { useData } from '../data/DataProvider'
 import { dataHora, deBase64, descarregar, paraBase64, XLSX_TYPE } from '../lib/ficheiros'
 import { supabase } from '../supabase'
@@ -102,7 +102,9 @@ export default function Ordenados() {
     const [a, mm] = anoMes.split('-').map(Number)
     const { mapa } = calcularMapa({ invoices, ano: a, mes: mm, guardado: lerGuardado() })
     setDados(d => (d ? { ...d, linhas: juntarAjudasCusto(d.linhas, mapa.recibos, mesmaPessoa) } : d))
+    setAvisoKms(avisoMapa(mapa))
   }, [anoMes, invoices])
+  const [avisoKms, setAvisoKms] = useState('')
   const setAjuda = (i, texto) => setDados(d => ({ ...d, linhas: d.linhas.map((l, k) => {
     if (k !== i) return l
     if (String(texto).trim() === '') return { ...l, ajudCusto: l.ajudCustoDoMapa ?? null, ajudCustoMao: false }
@@ -158,6 +160,7 @@ export default function Ordenados() {
           )}
           {horario && ePdf(horario) && <div className="notice">Horário lido automaticamente do PDF: confere os números antes de enviar à contabilidade.</div>}
           {guardado && <div className="notice ok">Guardado no histórico.</div>}
+          {avisoKms && <div className="notice warn">{avisoKms}</div>}
           <div className="tablewrap"><table className="mini-table">
             <thead><tr><th>Código</th><th>Nome</th><th className="money">Feriados</th><th className="money">Noites</th><th className="money">Férias</th><th>Faltas justificadas</th><th className="money" title="Kms do mapa de kms (Patrícia e Joel)">Ajud. custo (kms)</th><th>Notas</th></tr></thead>
             <tbody>{dados.linhas.length ? dados.linhas.map((l, i) => (
@@ -280,10 +283,12 @@ function VerEnvio({ envio, dados: inicial, onClose, onBaixar }) {
   // Ajudas de custo em falta (Patrícia e Joel) vêm do mapa de kms do mês, como na página principal.
   const { invoices } = useData()
   const [doMapa, setDoMapa] = useState([])
+  const [avisoKms, setAvisoKms] = useState('')
   useEffect(() => {
     setGuardado(false)
     if (!inicial) { setDados(inicial); setMudou(false); setDoMapa([]); return }
     const { mapa } = calcularMapa({ invoices, ano: inicial.ano, mes: inicial.mes, guardado: lerGuardado() })
+    setAvisoKms(avisoMapa(mapa))
     const preenchidas = []
     const linhas = juntarAjudasCusto(inicial.linhas.map(l => (Number(l.ajudCusto) > 0 ? { ...l, ajudCustoMao: true } : l)), mapa.recibos, mesmaPessoa)
       .map((l, i) => {
@@ -349,6 +354,7 @@ function VerEnvio({ envio, dados: inicial, onClose, onBaixar }) {
           {dados.empresa && <div style={{ fontWeight: 700 }}>{dados.empresa}</div>}
           <div className="notice">Podes mudar os valores diretamente na tabela. Os números a amarelo foram corrigidos à mão.{mudou ? ' Ao descarregar, a versão corrigida fica guardada no histórico como um envio novo; o original não muda.' : ''}</div>
           {doMapa.length > 0 && <div className="notice ok">Ajudas de custo preenchidas a partir do mapa de kms de {mes}: {doMapa.join(', ')}. Confere antes de descarregar.</div>}
+          {avisoKms && <div className="notice warn">{avisoKms}</div>}
           {guardado && <div className="notice ok">Versão corrigida guardada no histórico.</div>}
           <div className="tablewrap"><table className="mini-table">
             <thead>

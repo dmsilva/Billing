@@ -229,7 +229,7 @@ describe('ajudas de custo na folha de ordenados', () => {
   })
 })
 
-import { periodoDoMes, textoPeriodo } from '../src/lib/mapaKms.js'
+import { avisoMapa, periodoDoMes, textoPeriodo } from '../src/lib/mapaKms.js'
 
 describe('período de 27 a 26', () => {
   it('o mapa de novembro vai de 27/10 a 26/11 e o de janeiro de 27/12 a 26/01', () => {
@@ -349,5 +349,24 @@ describe('marcar os dias à mão', () => {
     expect(a.recibos[0].linhas.map(l => l.local).sort()).toEqual(['IKEA', 'Lidl'])
     const b = calcularMapa({ invoices: [], ano: 2026, mes: 12, guardado: guardado({ '2026-12-17': { pessoa: 0 }, '2026-12-01': { pessoa: 1, destino: 'chalet' } }) }).mapa
     expect(b.recibos[0].linhas).toEqual(a.recibos[0].linhas)
+  })
+})
+
+describe('dezembro de 2026 abre em "marcar os dias"', () => {
+  it('começa pela proposta do sorteio, com os dias por confirmar, e os totais são os mesmos', () => {
+    const r = calcularMapa({ invoices: [], ano: 2026, mes: 12 })
+    expect(r.modo).toBe('marcar')
+    const sorteado = calcularMapa({ invoices: [], ano: 2026, mes: 12, guardado: { meses: { '2026-12': { modo: 'sorteio' } } } }).mapa
+    expect(r.mapa.recibos.map(x => x.totalKms)).toEqual(sorteado.recibos.map(x => x.totalKms))
+    expect(r.mapa.porConfirmar.length).toBe(sorteado.registos.length)
+    expect(r.marcas['2026-12-13']).toEqual({ pessoa: 1, destino: 'ponteSor', proposta: true })
+    expect(avisoMapa(r.mapa)).toMatch(/por confirmar/)
+    // Confirmado tudo: sem aviso
+    const marcas = Object.fromEntries(Object.entries(r.marcas).map(([d, x]) => [d, { ...x, proposta: false }]))
+    const ok = calcularMapa({ invoices: [], ano: 2026, mes: 12, guardado: { meses: { '2026-12': { modo: 'marcar', marcas } } } })
+    expect(avisoMapa(ok.mapa)).toBe('')
+  })
+  it('os outros meses continuam no sorteio', () => {
+    expect(calcularMapa({ invoices: [], ano: 2027, mes: 1 }).modo).toBe('sorteio')
   })
 })

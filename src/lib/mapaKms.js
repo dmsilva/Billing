@@ -316,7 +316,21 @@ export function mapaMarcado({ ano, mes, idas = {}, config = CONFIG_PADRAO, marca
     const linhas = [...lojas.map(k => linhaDe(lojaPor.get(k), k)), ...(destino ? [linhaDe(destino, m.destino)] : [])]
     registos.push({ data, dia: Number(data.slice(8, 10)), rotulo: rotuloDia(data), pessoa: m.pessoa, linhas })
   }
-  return { ...montar({ ano, mes, cfg, periodo, registos }), marcado: true, porMarcar }
+  const porConfirmar = periodo.datas.filter(d => marcas?.[d]?.proposta && (marcas[d].pessoa === 0 || marcas[d].pessoa === 1))
+  return { ...montar({ ano, mes, cfg, periodo, registos }), marcado: true, porMarcar, porConfirmar }
+}
+
+// Meses que abrem já em "marcar os dias" (dezembro de 2026: Daniel corrige os dias à mão, 2026-12-29).
+export const MODO_PADRAO = { '2026-12': 'marcar' }
+
+// Marcações tiradas de um mapa sorteado, todas por confirmar.
+export function marcasDaProposta(mapa) {
+  const marcas = {}
+  for (const r of mapa.registos) {
+    const destino = r.linhas.some(l => l.local === mapa.cfg.destinos.ponteSor.local) ? 'ponteSor' : r.linhas.some(l => l.local === mapa.cfg.destinos.chalet.local) ? 'chalet' : null
+    marcas[r.data] = { pessoa: r.pessoa, destino, proposta: true }
+  }
+  return marcas
 }
 
 const kmsDia = r => r.linhas.reduce((s, l) => s + (Number(l.kms) || 0), 0)
@@ -564,10 +578,22 @@ export function calcularMapa({ invoices, ano, mes, guardado = {} }) {
   const tirar = [...(doMes.idasTirar || []), ...(doMes.makroTirar || []).map(d => `${d}:makro`)].map(t => { const [d, k] = t.split(':'); return `${data(d)}:${k}` })
   const idas = juntarIdas(automaticas, ...extra.map(x => ({ [x.data]: [x.loja] })))
   for (const t of tirar) { const [d, k] = t.split(':'); if (idas[d]) idas[d] = idas[d].filter(x => x !== k) }
-  if (doMes.modo === 'marcar') return { cfg, doMes, periodo, automaticas, idas, mapa: mapaMarcado({ ano, mes, idas, config: cfg, marcas: doMes.marcas }) }
+  const modo = doMes.modo || MODO_PADRAO[`${ano}-${pad(mes)}`] || 'sorteio'
   const base = gerarMapa({ ano, mes, idas, config: cfg, variante: doMes.variante || 0 })
-  const mapa = (doMes.trocas || []).reduce((r, d) => trocarPessoa(r, d), base)
-  return { cfg, doMes, periodo, automaticas, idas, mapa }
+  const sorteado = (doMes.trocas || []).reduce((r, d) => trocarPessoa(r, d), base)
+  if (modo === 'marcar') {
+    // Sem marcações guardadas, começa pela proposta do sorteio (cada dia fica "por confirmar").
+    const marcas = doMes.marcas || marcasDaProposta(sorteado)
+    return { cfg, doMes, periodo, automaticas, idas, modo, marcas, mapa: mapaMarcado({ ano, mes, idas, config: cfg, marcas }) }
+  }
+  return { cfg, doMes, periodo, automaticas, idas, modo, mapa: sorteado }
+}
+
+// Aviso para quem usa os totais do mapa (Ordenados): dias ainda por confirmar ou sem pessoa.
+export function avisoMapa(mapa) {
+  const c = mapa?.porConfirmar?.length || 0, f = mapa?.porMarcar?.length || 0
+  if (!c && !f) return ''
+  return `O mapa de kms deste mês ainda tem ${[c && `${c} dias por confirmar`, f && `${f} dias com lojas sem pessoa`].filter(Boolean).join(' e ')}: as ajudas de custo podem mudar. Corrige em Ordenados → Mapa de kms.`
 }
 
 // A pessoa do mapa corresponde a um nome da folha de ordenados? (primeiro e último nome iguais;

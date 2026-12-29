@@ -31,9 +31,9 @@ export default function MapaKms() {
   })
   const [ano, m] = mes.split('-').map(Number)
   const chaveMes = `${ano}-${String(m).padStart(2, '0')}`
-  const { cfg, doMes, periodo, automaticas, idas, mapa } = useMemo(() => calcularMapa({ invoices, ano, mes: m, guardado }), [invoices, ano, m, guardado])
+  const { cfg, doMes, periodo, automaticas, idas, mapa, modo, marcas } = useMemo(() => calcularMapa({ invoices, ano, mes: m, guardado }), [invoices, ano, m, guardado])
   const variante = doMes.variante || 0
-  const marcar = doMes.modo === 'marcar'
+  const marcar = modo === 'marcar'
   const [verDefs, setVerDefs] = useState(false)
   const [novaData, setNovaData] = useState('')
   const [novaLoja, setNovaLoja] = useState('makro')
@@ -74,10 +74,12 @@ export default function MapaKms() {
     mudarMes({ trocas: [...t] })
   }
   const baralhar = () => mudarMes({ variante: variante + 1, trocas: [] })
+  // Mexer num dia (ou carregar em ✓) confirma-o.
   const marcarDia = (data, campo, v) => {
-    const atual = doMes.marcas?.[data] || {}
-    mudarMes({ marcas: { ...(doMes.marcas || {}), [data]: { ...atual, [campo]: v } } })
+    const atual = marcas?.[data] || {}
+    mudarMes({ modo: 'marcar', marcas: { ...(marcas || {}), [data]: { ...atual, ...(campo ? { [campo]: v } : {}), proposta: false } } })
   }
+  const confirmarTodos = () => mudarMes({ modo: 'marcar', marcas: Object.fromEntries(Object.entries(marcas || {}).map(([d, x]) => [d, { ...x, proposta: false }])) })
   const extrasAtuais = () => [...(doMes.idasExtra || []).map(x => ({ data: aData(x.data ?? x.dia), loja: x.loja })), ...(doMes.makroExtra || []).map(d => ({ data: aData(d), loja: 'makro' }))]
   const tirarAtuais = () => [...(doMes.idasTirar || []), ...(doMes.makroTirar || []).map(d => `${d}:makro`)].map(t => { const [d, k] = t.split(':'); return `${aData(d)}:${k}` })
   function juntarIda() {
@@ -146,7 +148,7 @@ export default function MapaKms() {
           </div>
           <div className="muted small">Envia o print da app da Makro (lista de faturas) e as datas entram sozinhas. Também contam sozinhas as faturas na app de {cfg.lojas.map(l => l.local).join(', ')} (lojas e kms em Definições). Podes juntar ou tirar uma ida à mão.</div>
         </div>
-        {marcar && <MarcarDias periodo={periodo} idas={idas} marcas={doMes.marcas || {}} cfg={cfg} nomeLoja={nomeLoja} marcarDia={marcarDia} porMarcar={mapa.porMarcar} />}
+        {marcar && <MarcarDias periodo={periodo} idas={idas} marcas={marcas || {}} cfg={cfg} nomeLoja={nomeLoja} marcarDia={marcarDia} porMarcar={mapa.porMarcar} porConfirmar={mapa.porConfirmar} confirmarTodos={confirmarTodos} />}
         {!marcar && (() => {
           const dif = Math.abs(mapa.recibos[0].total - mapa.recibos[1].total)
           const max = Number(cfg.diferencaMaxima) || 0
@@ -184,12 +186,16 @@ export default function MapaKms() {
 }
 
 // Uma linha por dia do período: quem foi e para onde. As idas às lojas já aparecem no dia certo.
-function MarcarDias({ periodo, idas, marcas, cfg, nomeLoja, marcarDia, porMarcar = [] }) {
+function MarcarDias({ periodo, idas, marcas, cfg, nomeLoja, marcarDia, porMarcar = [], porConfirmar = [], confirmarTodos }) {
   const nomes = { chalet: cfg.destinos.chalet.local, ponteSor: cfg.destinos.ponteSor.local }
   return (
     <div className="notice" style={{ marginTop: 8 }}>
       <strong>Marca em cada dia quem foi e onde.</strong>{' '}
       <span className="muted small">As idas às lojas desse dia contam para a mesma pessoa. Os totais são só o que estiver marcado, sem sorteio nem acerto entre os dois.</span>
+      {porConfirmar.length > 0 && <div className="warn" style={{ marginTop: 4 }}>
+        <strong>{porConfirmar.length} dias vieram do sorteio e estão por confirmar</strong> (assinalados com <em>por confirmar</em>). Corrige quem foi e o destino; se o dia estiver certo carrega em ✓. Dia em que ninguém foi: escolhe — em Quem foi.{' '}
+        <button className="link-btn small" onClick={confirmarTodos}>Está tudo certo</button>
+      </div>}
       {porMarcar.length > 0 && <div className="warn" style={{ marginTop: 4 }}>Falta escolher a pessoa em: {porMarcar.map(rotuloDia).join(', ')}.</div>}
       <div className="tablewrap" style={{ marginTop: 6 }}><table className="mini-table">
         <thead><tr><th>Dia</th><th>Quem foi</th><th>Destino</th><th>Lojas</th></tr></thead>
@@ -197,7 +203,7 @@ function MarcarDias({ periodo, idas, marcas, cfg, nomeLoja, marcarDia, porMarcar
           const m = marcas[d] || {}
           const lojas = idas[d] || []
           return (
-            <tr key={d} className={semanaDe(d) === 'dom' && !lojas.length && !m.destino ? 'muted' : ''}>
+            <tr key={d} className={semanaDe(d) === 'dom' && !lojas.length && !m.destino ? 'muted' : ''} style={m.proposta && (m.pessoa === 0 || m.pessoa === 1) ? { background: '#fff6d6' } : undefined}>
               <td><strong>{rotuloDia(d)}</strong> <span className="muted small">{semanaDe(d)}</span></td>
               <td><select value={m.pessoa ?? ''} aria-label={`Quem foi a ${rotuloDia(d)}`} onChange={e => marcarDia(d, 'pessoa', e.target.value === '' ? null : Number(e.target.value))}>
                 <option value="">—</option>
@@ -208,7 +214,7 @@ function MarcarDias({ periodo, idas, marcas, cfg, nomeLoja, marcarDia, porMarcar
                 <option value="chalet">{nomes.chalet}</option>
                 <option value="ponteSor">{nomes.ponteSor}</option>
               </select></td>
-              <td>{lojas.map(nomeLoja).join(', ')}</td>
+              <td>{lojas.map(nomeLoja).join(', ')}{m.proposta && (m.pessoa === 0 || m.pessoa === 1) && <> <span className="muted small">por confirmar</span> <button className="link-btn small" title="Este dia está certo" onClick={() => marcarDia(d)}>✓</button></>}</td>
             </tr>
           )
         })}</tbody>
