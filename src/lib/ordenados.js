@@ -205,6 +205,12 @@ export function lerFolhaContabilidade(wb) {
   }
 }
 
+// "Faltas justificadas: 2, 4, 8/12 (3 dias)".
+export function notaFaltas(dias, mes) {
+  if (!dias?.length) return ''
+  return `${dias.length === 1 ? 'Falta justificada' : 'Faltas justificadas'}: ${dias.join(', ')}/${String(mes).padStart(2, '0')} (${dias.length} ${dias.length === 1 ? 'dia' : 'dias'})`
+}
+
 // Junta a folha da contabilidade ao horário do mês.
 export function montarOrdenados(folha, horario) {
   const linhas = folha.funcionarios.map(f => ({
@@ -220,6 +226,9 @@ export function montarOrdenados(folha, horario) {
       alvo.noites = 0
       if (h.diurnos.length) alvo.nota = `Recepcionista nocturno. Horário diurno: ${h.diurnos.join(', ')}/${String(horario.mes).padStart(2, '0')} (${h.diurnos.length} ${h.diurnos.length === 1 ? 'dia' : 'dias'})`
     }
+    // As faltas (vermelho, sempre justificadas) vão nas notas (Daniel, 29/12). Feriados e férias não.
+    const nf = notaFaltas(h.faltas, horario.mes)
+    if (nf) alvo.nota = alvo.nota ? `${alvo.nota}. ${nf}` : nf
   }
   return { linhas, semPar }
 }

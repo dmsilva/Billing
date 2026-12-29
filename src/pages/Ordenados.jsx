@@ -146,7 +146,7 @@ export default function Ordenados() {
         </div>
       </Panel>
       {dados && (
-        <Panel title={`Ordenados de ${nomeMes(dados.ano, dados.mes)}`} hint={`Folha “${dados.folhaHorario}” do horário. Cada noite conta no dia em que começa. Podes corrigir os feriados, noites, férias e faltas: o número fica a amarelo e ↺ volta ao do horário. Azul = férias; vermelho com "baixa médica" = Bx. Médica (vai no ficheiro); vermelho sem isso = falta justificada, que só aparece aqui; se quiseres que vão para a contabilidade, escreve-as nas notas.`}
+        <Panel title={`Ordenados de ${nomeMes(dados.ano, dados.mes)}`} hint={`Folha “${dados.folhaHorario}” do horário. Cada noite conta no dia em que começa. Podes corrigir os feriados, noites, férias e faltas: o número fica a amarelo e ↺ volta ao do horário. Azul = férias; vermelho com "baixa médica" = Bx. Médica (vai no ficheiro); vermelho sem isso = falta justificada, que fica escrita nas notas (podes mudá-las).`}
           actions={<>
             <button className="primary" disabled={busy} onClick={() => baixar('xlsx')}>Descarregar Excel</button>
             <button className="secondary" disabled={busy} onClick={() => baixar('pdf')}>Descarregar PDF</button>
