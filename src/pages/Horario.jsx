@@ -2,9 +2,9 @@ import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../supabase'
 import { Modal, Panel, useToast } from '../components/ui'
 import {
-  AREAS, avisos as calcAvisos, capacidade, celulaDeTexto, coberturaRececao, curtaHora, datasEntre, diaDoMes, diaSemana, ehAlta, ehFds, ehFeriado,
-  exportarExcel, HORARIOS_LIMPEZA, importarExcel, limpezaNoDia, limparAutomatico, nomeDoMes, novoMes, precisaLimpeza,
-  precisaRececao, preencher, resumoPessoa, textoCelula, tipoTurno, TURNOS_RECECAO,
+  AREAS, avisos as calcAvisos, capacidade, celulaDeTexto, comContexto, coberturaRececao, curtaHora, datasEntre, diaDoMes, diaSemana, ehAlta, ehFds, ehFeriado,
+  estadoPedidos, exportarExcel, HORARIOS_LIMPEZA, importarExcel, limpezaNoDia, limparAutomatico, marcarIntervalo, nomeDoMes, novaPessoa, novoMes,
+  precisaLimpeza, precisaRececao, resumoPessoa, sugerir, textoCelula, tipoTurno, TIPOS_PEDIDO, TURNOS_RECECAO,
 } from '../lib/horario'
 
 const TABELA = 'horarios'
@@ -19,7 +19,8 @@ function classeCelula(c, area) {
   return area === 'rececao' ? `hz-t${tipoTurno(c)}` : 'hz-limp'
 }
 
-function EditarCelula({ pessoa, data, atual, onEscolher, onClose }) {
+function EditarCelula({ pessoa, data, atual, onEscolher, onIntervalo, onClose }) {
+  const [ate, setAte] = useState(data)
   const [entrada, setEntrada] = useState(atual?.entrada || '07:00')
   const [saida, setSaida] = useState(atual?.saida || '15:00')
   const turnos = pessoa.area === 'rececao'
@@ -40,6 +41,12 @@ function EditarCelula({ pessoa, data, atual, onEscolher, onClose }) {
         <label>Saída<input type="time" value={saida} onChange={e => setSaida(e.target.value)} /></label>
         <button className="primary" onClick={() => entrada && saida && onEscolher({ estado: 'trabalho', entrada, saida, fixo: true })}>Usar este horário</button>
       </div>
+      <div className="hz-outro" style={{ marginTop: 10 }}>
+        <label>Até ao dia<input type="date" value={ate} min={data} onChange={e => setAte(e.target.value)} /></label>
+        <button className="secondary hz-btn-ferias" onClick={() => onIntervalo(ate, 'ferias')}>Férias até lá</button>
+        <button className="secondary" onClick={() => onIntervalo(ate, 'folga')}>Folgas até lá</button>
+        <button className="secondary" onClick={() => onIntervalo(ate, 'indisponivel')}>Não pode até lá</button>
+      </div>
       <div className="actions" style={{ marginTop: 12 }}>
         <button className="link-btn" onClick={() => onEscolher(null)}>Deixar vazio (a app pode preencher)</button>
       </div>
@@ -48,6 +55,13 @@ function EditarCelula({ pessoa, data, atual, onEscolher, onClose }) {
 }
 
 function Equipa({ h, onChange }) {
+  const [nova, setNova] = useState({ nome: '', area: 'rececao' })
+  const acrescentar = () => {
+    const nome = nova.nome.trim()
+    if (!nome || h.equipa.some(p => p.nome.toLowerCase() === nome.toLowerCase())) return
+    onChange({ ...h, equipa: [...h.equipa, novaPessoa(nome, nova.area)], celulas: { ...h.celulas, [nome]: {} } })
+    setNova({ ...nova, nome: '' })
+  }
   const muda = (nome, campos) => onChange({ ...h, equipa: h.equipa.map(p => (p.nome === nome ? { ...p, ...campos } : p)) })
   const regras = h.regras
   const mudaRegra = (campos) => onChange({ ...h, regras: { ...regras, ...campos } })
@@ -56,7 +70,7 @@ function Equipa({ h, onChange }) {
     <>
       <div className="tablewrap">
         <table className="hz-equipa">
-          <thead><tr><th>Pessoa</th><th>Área</th><th>Entra na proposta</th><th>Dias por semana</th><th>Só quando faltar alguém</th><th>Reforço 8h–12h</th><th>Turnos / horário habitual</th></tr></thead>
+          <thead><tr><th>Pessoa</th><th>Área</th><th>Entra na proposta</th><th>Dias por semana</th><th>Só quando faltar alguém</th><th>Reforço 8h–12h</th><th>Noturno</th><th>Turnos / horário habitual</th></tr></thead>
           <tbody>{h.equipa.map(p => (
             <tr key={p.nome} className={p.ativo === false ? 'row-muted' : ''}>
               <td><strong>{p.nome}</strong></td>
@@ -67,6 +81,7 @@ function Equipa({ h, onChange }) {
               <td><input type="number" min="0" max="7" value={p.diasSemana ?? 5} onChange={e => muda(p.nome, { diasSemana: Math.min(7, num(e.target.value)) })} style={{ width: 60 }} /></td>
               <td><input type="checkbox" checked={!!p.extra} onChange={e => muda(p.nome, { extra: e.target.checked })} /></td>
               <td>{p.area === 'rececao' && <input type="checkbox" checked={!!p.reforco} title="Faz o reforço das 8h às 12h nos dias com só 1 rececionista de manhã (primeiro nos dias em que a gerência não pode)" onChange={e => muda(p.nome, { reforco: e.target.checked, habitual: e.target.checked ? { entrada: '08:00', saida: '12:00' } : undefined })} />}</td>
+              <td>{p.area === 'rececao' && <input type="checkbox" checked={!!p.noturno} title="Rececionista noturno: faz as noites; nas folgas dele, as noites repartem-se pelos rececionistas de dia" onChange={e => muda(p.nome, { noturno: e.target.checked, turnos: e.target.checked ? ['N'] : ['M', 'T', 'N'] })} />}</td>
               <td>{p.area === 'rececao'
                 ? ['M', 'T', 'N'].map(t => (
                   <label key={t} className="check-inline" style={{ marginRight: 10 }}>
@@ -83,6 +98,12 @@ function Equipa({ h, onChange }) {
           ))}</tbody>
         </table>
       </div>
+      <div className="hz-outro" style={{ marginTop: 10 }}>
+        <label>Pessoa nova<input value={nova.nome} onChange={e => setNova({ ...nova, nome: e.target.value })} placeholder="Nome" style={{ width: 180 }} /></label>
+        <label>Área<select value={nova.area} onChange={e => setNova({ ...nova, area: e.target.value })}>{Object.entries(AREAS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+        <button className="secondary" onClick={acrescentar}>Acrescentar</button>
+        <span className="muted small">Quem deixou de trabalhar: tira o visto em "Entra na proposta".</span>
+      </div>
       <div className="hz-regras">
         <label>Receção, dia de semana: manhã <input type="number" min="0" value={regras.rececao.normal.M} onChange={e => mudaRegra({ rececao: { ...regras.rececao, normal: { ...regras.rececao.normal, M: num(e.target.value) } } })} /> tarde <input type="number" min="0" value={regras.rececao.normal.T} onChange={e => mudaRegra({ rececao: { ...regras.rececao, normal: { ...regras.rececao.normal, T: num(e.target.value) } } })} /> noite <input type="number" min="0" value={regras.rececao.normal.N} onChange={e => mudaRegra({ rececao: { ...regras.rececao, normal: { ...regras.rececao.normal, N: num(e.target.value) } } })} /></label>
         <label>Receção, fim de semana, feriado e verão: manhã <input type="number" min="0" value={regras.rececao.alta.M} onChange={e => mudaRegra({ rececao: { ...regras.rececao, alta: { ...regras.rececao.alta, M: num(e.target.value) } } })} /> tarde <input type="number" min="0" value={regras.rececao.alta.T} onChange={e => mudaRegra({ rececao: { ...regras.rececao, alta: { ...regras.rececao.alta, T: num(e.target.value) } } })} /> noite <input type="number" min="0" value={regras.rececao.alta.N} onChange={e => mudaRegra({ rececao: { ...regras.rececao, alta: { ...regras.rececao.alta, N: num(e.target.value) } } })} /></label>
@@ -94,6 +115,50 @@ function Equipa({ h, onChange }) {
           <span key={n} className="check-inline" style={{ marginLeft: 6 }}><input type="checkbox" checked={regras.mesesAlta.includes(i + 6)} onChange={e => mudaRegra({ mesesAlta: e.target.checked ? [...regras.mesesAlta, i + 6] : regras.mesesAlta.filter(m => m !== i + 6) })} />{n}</span>
         ))}</label>
       </div>
+    </>
+  )
+}
+
+function Pedidos({ h, onChange }) {
+  const pessoas = h.equipa.filter(p => p.ativo !== false)
+  const [novo, setNovo] = useState({ pessoa: pessoas[0]?.nome || '', tipo: 'folga', de: `${h.mes}-01`, ate: '', nota: '' })
+  const estados = useMemo(() => estadoPedidos(h), [h])
+  const juntar = () => {
+    if (!novo.pessoa || !novo.de) return
+    const id = `p${Date.now().toString(36)}`
+    onChange({ ...h, pedidos: [...(h.pedidos || []), { ...novo, id, ate: novo.ate && novo.ate > novo.de ? novo.ate : novo.de }] })
+    setNovo({ ...novo, de: novo.de, ate: '', nota: '' })
+  }
+  const tirar = id => {
+    // Sai da lista e da grelha (as células que vieram deste pedido ficam vazias outra vez).
+    const celulas = Object.fromEntries(Object.entries(h.celulas).map(([n, ds]) => [n, Object.fromEntries(Object.entries(ds).filter(([, c]) => c.pedido !== id))]))
+    onChange({ ...h, pedidos: h.pedidos.filter(x => x.id !== id), celulas })
+  }
+  const datas = x => (x.ate && x.ate !== x.de ? `${fmtData(x.de)} a ${fmtData(x.ate)}` : fmtData(x.de))
+  return (
+    <>
+      <div className="hz-outro">
+        <label>Quem<select value={novo.pessoa} onChange={e => setNovo({ ...novo, pessoa: e.target.value })}>{pessoas.map(p => <option key={p.nome} value={p.nome}>{p.nome}</option>)}</select></label>
+        <label>Pedido<select value={novo.tipo} onChange={e => setNovo({ ...novo, tipo: e.target.value })}>{Object.entries(TIPOS_PEDIDO).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+        <label>Dia<input type="date" value={novo.de} min={h.inicio} max={h.fim} onChange={e => setNovo({ ...novo, de: e.target.value })} /></label>
+        <label>Até (opcional)<input type="date" value={novo.ate} min={novo.de} max={h.fim} onChange={e => setNovo({ ...novo, ate: e.target.value })} /></label>
+        <label>Nota<input value={novo.nota} onChange={e => setNovo({ ...novo, nota: e.target.value })} placeholder="ex.: consulta" style={{ width: 160 }} /></label>
+        <button className="secondary" onClick={juntar}>+ Juntar pedido</button>
+      </div>
+      {estados.length > 0 && (
+        <table className="mini-table hz-pedidos">
+          <thead><tr><th>Quem</th><th>Pedido</th><th>Dias</th><th>Nota</th><th>Como ficou</th><th /></tr></thead>
+          <tbody>{estados.map(x => (
+            <tr key={x.id}>
+              <td><strong>{x.pessoa}</strong></td><td>{TIPOS_PEDIDO[x.tipo]}</td><td>{datas(x)}</td><td className="muted">{x.nota}</td>
+              <td className={x.estado === 'falhou' ? 'danger-text' : x.estado === 'problema' ? 'hz-amarelo' : 'hz-verde'}>
+                {x.estado === 'ok' ? '✓ Cumprido' : x.estado === 'falhou' ? `✗ Não deu (${x.falhas.join('; ')})` : `⚠ Cumprido, mas ${x.problemas.join('; ')}`}
+              </td>
+              <td><button className="link-btn" onClick={() => tirar(x.id)}>Tirar</button></td>
+            </tr>
+          ))}</tbody>
+        </table>
+      )}
     </>
   )
 }
@@ -133,7 +198,7 @@ export default function Horario() {
   }, [])
 
   useEffect(() => {
-    setH(guardados[mes]?.dados || null)
+    setH(comContexto(guardados[mes]?.dados || null, guardados[mesAntes(mes)]?.dados))
     setAlterado(false)
   }, [mes, guardados])
 
@@ -146,7 +211,7 @@ export default function Horario() {
       const novo = await importarExcel(await file.arrayBuffer(), mes, h?.equipa || anterior?.equipa || [])
       novo.origem = file.name
       mudar(novo)
-      const ign = novo.ignorados?.length ? ` Colunas sem nome ignoradas: ${novo.ignorados.join(', ')}.` : ''
+      const ign = novo.ignorados?.length ? ` A coluna "?" ficou como "${novo.ignorados.join('", "')}" (marca em Equipa e regras se é o noturno).` : ''
       toast(`Horário de ${nomeDoMes(mes)} importado: ${novo.equipa.length} pessoas.${ign}`)
     } catch (e) { toast(e.message, 'bad') }
     setBusy(false)
@@ -188,7 +253,7 @@ export default function Horario() {
       <div className="cash-hero">
         <div>
           <h2>Horário de {nomeDoMes(mes)}</h2>
-          <p>Importa o horário do Google Sheets (Ficheiro → Transferir → Microsoft Excel). O que já está marcado (férias, folgas pedidas, turnos) fica como está; a app só preenche o que está vazio (a tracejado) e avisa dos problemas. Para mudar uma célula, clica e escreve: <b>7-15</b>, <b>7h30-16h</b>, <b>*</b> folga, <b>férias</b>, <b>feriado</b>, <b>falta</b>, <b>baixa</b> ou <b>x</b> (não pode).</p>
+          <p>Põe os pedidos dos colaboradores e carrega em “Sugerir horário”. O que está marcado (férias, folgas pedidas, turnos escritos à mão) fica como está; a app só preenche o que está vazio (a tracejado) e avisa dos problemas. Para mudar uma célula, clica e escreve: <b>7-15</b>, <b>7h30-16h</b>, <b>*</b> folga, <b>férias</b>, <b>feriado</b>, <b>falta</b>, <b>baixa</b> ou <b>x</b> (não pode).</p>
         </div>
         <div className="cash-hero-actions">
           <input type="month" value={mes} onChange={e => e.target.value && setMes(e.target.value)} className="editselect" style={{ minWidth: 150 }} />
@@ -198,16 +263,22 @@ export default function Horario() {
       {semTabela && <div className="notice">Para guardar os horários na app falta executar o SQL 25 (<code>supabase/25_horarios.sql</code>) no Supabase. Entretanto podes importar, preencher e descarregar.</div>}
 
       <div className="actions hz-acoes">
-        <label className="file-button"><input type="file" accept=".xlsx" disabled={busy} onChange={e => { if (e.target.files[0]) importar(e.target.files[0]); e.target.value = '' }} />📥 Importar Excel do horário</label>
-        {!h && anterior && <button className="secondary" onClick={() => mudar(novoMes(mes, anterior))}>Começar a partir de {nomeDoMes(mesAntes(mes))}</button>}
-        {h && <button className="primary" disabled={busy} onClick={() => { mudar(preencher(h)); toast('Proposta feita: os dias vazios foram preenchidos (a tracejado).') }}>✨ Preencher o que falta</button>}
+        {!h && <button className="primary" onClick={() => mudar(novoMes(mes, anterior))}>Criar o horário de {nomeDoMes(mes)}{anterior ? ` (continua ${nomeDoMes(mesAntes(mes))})` : ''}</button>}
+        {h && <button className="primary" disabled={busy} onClick={() => { mudar(sugerir(h)); toast('Horário sugerido: pedidos na grelha e dias vazios preenchidos (a tracejado). Vê como ficou cada pedido.') }}>✨ Sugerir horário</button>}
         {h && propostos > 0 && <button className="secondary" onClick={() => mudar(limparAutomatico(h))}>Tirar a proposta ({propostos})</button>}
         {h && <button className="secondary" onClick={() => setVerEquipa(v => !v)}>{verEquipa ? 'Esconder equipa e regras' : 'Equipa e regras'}</button>}
         {h && <button className="secondary" onClick={descarregar}>⬇ Descarregar Excel</button>}
         {h && <button className="primary" disabled={busy || !alterado} onClick={guardar}>{alterado ? 'Guardar' : 'Guardado'}</button>}
+        <label className="link-btn hz-importar"><input type="file" accept=".xlsx" disabled={busy} hidden onChange={e => { if (e.target.files[0]) importar(e.target.files[0]); e.target.value = '' }} />Importar de um Excel</label>
       </div>
 
-      {!h && <Panel><div className="emptybox">Ainda não há horário de {nomeDoMes(mes)}. Importa o Excel do horário{anterior ? ` ou começa a partir de ${nomeDoMes(mesAntes(mes))}` : ''}.</div></Panel>}
+      {!h && <Panel><div className="emptybox">Ainda não há horário de {nomeDoMes(mes)}. Carrega em “Criar o horário”: a equipa, as regras e os últimos dias de {nomeDoMes(mesAntes(mes))} vêm do mês anterior.</div></Panel>}
+
+      {h && (
+        <Panel title="Pedidos dos colaboradores" hint="Folgas, férias, dias em que não podem e preferências de turno. Depois carrega em “Sugerir horário”: os pedidos entram na grelha e a app preenche o resto; aqui vês se cada pedido ficou cumprido e, se não, porquê.">
+          <Pedidos h={h} onChange={mudar} />
+        </Panel>
+      )}
 
       {h && verEquipa && (
         <Panel title="Equipa e regras" hint="Quem entra na proposta, quantos dias trabalha por semana e quem só vem quando faltar alguém (reserva). Fica guardado para os meses seguintes.">
@@ -341,6 +412,7 @@ export default function Horario() {
             mudar({ ...h, celulas: { ...h.celulas, [editar.pessoa.nome]: dias2 } })
             setEditar(null)
           }}
+          onIntervalo={(ate, estado) => { mudar(marcarIntervalo(h, editar.pessoa.nome, editar.data, ate, estado)); setEditar(null) }}
         />
       )}
     </div>

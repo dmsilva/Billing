@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { workbookJaneiro } from './fixtures/horarioJaneiro2027.js'
 import {
-  avisos, celulaDeTexto, corParaEstado, datasEntre, ehFds, exportarExcel, grelhaParaOrdenados, importarFolha, limparAutomatico,
+  avisos, comContexto, celulaDeTexto, corParaEstado, datasEntre, ehFds, exportarExcel, grelhaParaOrdenados, importarFolha, limparAutomatico,
   limpezaNoDia, novoMes, preencher, coberturaRececao, periodoDoMes,
 } from '../src/lib/horario.js'
 import { contarHorario, lerHorario } from '../src/lib/ordenados.js'
@@ -40,6 +40,7 @@ describe('horário dos colaboradores', () => {
     expect(p('Juan')).toMatchObject({ reforco: true, extra: true, diasSemana: 2 })
     expect(p('Silvia').diasSemana).toBe(3)
     expect(p('Felipe').ativo).toBe(false) // só aparece até 3/01
+    expect(p('Fábio')).toMatchObject({ noturno: true, turnos: ['N'] })
     expect(p('Anilta').ativo).toBe(true)
     expect(h.celulas['Erik']['2027-01-07']).toEqual({ estado: 'ferias', fixo: true })
     expect(h.celulas['Luiz']['2027-01-08']).toEqual({ estado: 'trabalho', entrada: '15:00', saida: '23:00', fixo: true })
@@ -77,20 +78,33 @@ describe('horário dos colaboradores', () => {
     expect(limparAutomatico(p).celulas).toEqual(Object.fromEntries(Object.entries(h.celulas).map(([k, v]) => [k, v])))
   })
 
-  it('em fevereiro (sem o Fábio e com o René de férias) cobre todos os turnos e o Juan só faz o reforço', async () => {
+  it('em fevereiro (sem o Fábio, Manuel noturno, René de férias) cobre todos os turnos; noites das folgas repartidas; Juan só quando é preciso', async () => {
     const jan = preencher(await janeiro())
     const f = novoMes('2027-02', jan)
-    expect(periodoDoMes('2027-02')).toEqual({ inicio: '2027-02-01', fim: '2027-02-28' })
+    expect(periodoDoMes('2027-02')).toEqual({ inicio: '2027-01-25', fim: '2027-02-28' })
+    expect(periodoDoMes('2027-01')).toEqual({ inicio: '2026-12-28', fim: '2027-01-31' })
     for (const d of datasEntre('2027-02-01', '2027-02-28')) f.celulas['René'][d] = { estado: ehFds(d) ? 'folga' : 'ferias', fixo: true }
     f.equipa.find(p => p.nome === 'Fábio').ativo = false
+    Object.assign(f.equipa.find(p => p.nome === 'Manuel'), { noturno: true, turnos: ['N'] }) // substitui o Fábio
     const p = preencher(f)
+    // Os dias de janeiro na grelha de fevereiro vêm sempre do horário de janeiro.
+    expect(p.celulas['Galia']['2027-01-25']).toEqual({ ...jan.celulas['Galia']['2027-01-25'], fixo: true })
+    const vazio = { ...f, celulas: { ...f.celulas, Galia: {} } }
+    expect(comContexto(vazio, jan).celulas['Galia']['2027-01-26']).toMatchObject({ estado: jan.celulas['Galia']['2027-01-26'].estado, fixo: true })
+    // O noturno faz 5 noites por semana; as outras repartem-se pelos de dia.
+    const noites = n => Object.entries(p.celulas[n]).filter(([d]) => d.startsWith('2027-02')).map(([, c]) => c).filter(c => c.estado === 'trabalho' && c.entrada === '23:00').length
+    expect(noites('Manuel')).toBe(20)
+    const dia = ['Erik', 'Guilherme', 'João', 'Luiz'].filter(n => p.equipa.find(x => x.nome === n).turnos.includes('N')).map(noites)
+    expect(dia.reduce((a, b) => a + b, 0)).toBe(8)
+    expect(Math.max(...dia) - Math.min(...dia)).toBeLessThanOrEqual(2)
     for (const d of datasEntre('2027-02-01', '2027-02-28')) {
       const c = coberturaRececao(p, d)
       expect(c.M * c.T * c.N, d).toBeGreaterThan(0)
     }
-    const juan = Object.entries(p.celulas['Juan']).filter(([, c]) => c.estado === 'trabalho')
-    expect(juan.every(([, c]) => c.entrada === '08:00' && c.saida === '12:00')).toBe(true)
-    expect(juan.filter(([d]) => new Date(`${d}T00:00:00Z`).getUTCDay() === 3).length).toBe(4) // todas as quartas
+    const juan = Object.entries(p.celulas['Juan']).filter(([d, c]) => d.startsWith('2027-02') && c.estado === 'trabalho')
+    // Nos dias de semana só vem para o reforço das 8h–12h; ao fim de semana só se a manhã ficasse sem ninguém.
+    expect(juan.filter(([d]) => !ehFds(d)).every(([, c]) => c.entrada === '08:00' && c.saida === '12:00')).toBe(true)
+    expect(juan.filter(([d]) => !ehFds(d)).length).toBeGreaterThanOrEqual(3)
     expect(avisos(p).filter(a => a.grave)).toEqual([])
   })
 

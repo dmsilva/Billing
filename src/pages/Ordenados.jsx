@@ -7,6 +7,7 @@ import { dataHora, deBase64, descarregar, paraBase64, XLSX_TYPE } from '../lib/f
 import { supabase } from '../supabase'
 import { ePdf } from '../lib/horarioPdf'
 import { lerHorarioPdf } from '../data/horarioPdf'
+import { grelhaParaOrdenados } from '../lib/horario'
 
 const HISTORICO = 'ordenados_envios'
 
@@ -51,6 +52,20 @@ export default function Ordenados() {
   // Horário em PDF: cada mês é lido uma vez pela leitura automática e fica guardado aqui.
   const grelhas = useRef({})
 
+  // Horário feito na página Fazer o horário (tabela horarios): sem ficheiro.
+  async function usarHorarioDaApp() {
+    setHorario(null); setDados(null); setMeses([]); setMes('')
+    const { data, error } = await supabase.from('horarios').select('mes,dados').order('mes')
+    if (error || !data?.length) return toast(error ? 'Ainda não há horários guardados na app (falta o SQL 25?).' : 'Ainda não há horários guardados na app.', 'bad')
+    const porMes = Object.fromEntries(data.map(r => [r.mes, r.dados]))
+    const lista = data.map(r => { const [ano, m] = r.mes.split('-').map(Number); return { folha: r.mes, ano, mes: m } })
+    setHorario({ name: 'feito na app', app: true, porMes })
+    setMeses(lista)
+    const hoje = new Date()
+    const atual = lista.find(m => m.ano === hoje.getFullYear() && m.mes === hoje.getMonth() + 1) || lista[lista.length - 1]
+    setMes(`${atual.ano}-${atual.mes}`)
+  }
+
   async function escolherHorario(file) {
     setHorario(null); setDados(null); setMeses([]); setMes('')
     grelhas.current = {}
@@ -79,7 +94,8 @@ export default function Ordenados() {
     let ativo = true
     const [ano, m] = mes.split('-').map(Number)
     setBusy(true)
-    const fonte = !ePdf(horario) ? Promise.resolve(horario)
+    const fonte = horario.app ? Promise.resolve({ grelha: grelhaParaOrdenados(horario.porMes[`${ano}-${String(m).padStart(2, '0')}`]) })
+      : !ePdf(horario) ? Promise.resolve(horario)
       : grelhas.current[mes] ? Promise.resolve({ grelha: grelhas.current[mes] })
         : lerHorarioPdf(horario, ano, m).then(r => {
           if (r.error) throw new Error(`Não consegui ler o horário: ${r.error}`)
@@ -137,7 +153,8 @@ export default function Ordenados() {
     <>
       <Panel title="Ordenados para a contabilidade" hint="Envia o horário dos funcionários (Excel ou PDF) e o Excel dos ordenados. Contamos os feriados trabalhados, as noites (23h às 7h) e os dias de férias (azul). As ajudas de custo da Patrícia e do Joel vêm do mapa de kms do mês. Escreve as notas que quiseres e descarrega em Excel ou PDF.">
         <div className="actions">
-          <label className="file-button"><input type="file" accept=".xlsx,.pdf,application/pdf" disabled={busy} onChange={e => { if (e.target.files[0]) escolherHorario(e.target.files[0]); e.target.value = '' }} />{horario ? `Horário: ${horario.name}` : '1. Escolher o horário (Funcionários)'}</label>
+          <button type="button" className="file-button" disabled={busy} onClick={usarHorarioDaApp}>{horario?.app ? '✓ Horário feito na app' : '1. Usar o horário feito na app'}</button>
+          <label className="file-button"><input type="file" accept=".xlsx,.pdf,application/pdf" disabled={busy} onChange={e => { if (e.target.files[0]) escolherHorario(e.target.files[0]); e.target.value = '' }} />{horario && !horario.app ? `Horário: ${horario.name}` : 'ou escolher o horário (Excel ou PDF)'}</label>
           <label className="file-button"><input type="file" accept=".xlsx" onChange={e => { if (e.target.files[0]) { setOrdenados(e.target.files[0]); setDados(null) } }} />{ordenados ? `Ordenados: ${ordenados.name}` : '2. Escolher o Excel dos ordenados'}</label>
           {meses.length > 0 && (
             <select value={mes} onChange={e => { setMes(e.target.value); setDados(null) }} aria-label="Mês">

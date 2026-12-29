@@ -55,9 +55,11 @@ export function ehFeriado(d) {
 export const nomeDoMes = mes => { const [a, m] = mes.split('-').map(Number); return `${MESES[m - 1][0].toUpperCase()}${MESES[m - 1].slice(1)} ${a}` }
 export function periodoDoMes(mes) {
   const [a, m] = mes.split('-').map(Number)
-  const primeiro = `${mes}-01`
-  const dow = dataDe(primeiro).getUTCDay()
-  const inicio = maisDias(primeiro, -((dow + 6) % 7)) // segunda-feira dessa semana
+  // Como no horário em papel: começa na segunda-feira da semana do último dia do mês anterior
+  // (esses dias vêm do mês anterior e servem para as folgas, noites e descanso).
+  const ultimoAnterior = maisDias(`${mes}-01`, -1)
+  const dow = dataDe(ultimoAnterior).getUTCDay()
+  const inicio = maisDias(ultimoAnterior, -((dow + 6) % 7))
   return { inicio, fim: isoDe(new Date(Date.UTC(a, m, 0))) }
 }
 
@@ -370,7 +372,14 @@ export function preencher(h0) {
     let s = urgencia(p, d) * 10
     if (p.area === 'rececao' && tipoTurno(ant) === tipoTurno(c)) s += 3
     if (tipoTurno(ant) === 'N' && tipoTurno(c) === 'N') s += 5
+    if (tipoTurno(c) === 'N') {
+      // Noites: primeiro o rececionista noturno; nas folgas dele, repartidas pelos de dia (menos noites no mês, primeiro).
+      if (p.noturno) s += 30
+      else s -= 2 * noitesNoMes(p)
+    }
     if (p.turnos?.length === 1) s += 4
+    const pref = preferencias[`${p.nome}|${d}`]
+    if (pref) s += pref === tipoTurno(c) ? 8 : -8
     if (ant?.estado === 'folga' && trabalha(ant2) && urgencia(p, d) < 1) s -= 2 // folgas juntas
     if (seguidosAntes(p, d) >= 5) s -= 4
     if (p.extra) s -= 30
@@ -379,12 +388,15 @@ export function preencher(h0) {
     if (p.area === 'rececao' && tipoTurno(c) === 'T' && ehAlta(h, maisDias(d, 1)) && (!p.turnos?.length || p.turnos.includes('M'))) s -= 3
     return s
   }
+  const preferencias = {}
+  for (const ped of h.pedidos || []) if (['M', 'T', 'N'].includes(ped.tipo)) for (const d of datasEntre(ped.de, ped.ate || ped.de)) preferencias[`${ped.pessoa}|${d}`] = ped.tipo
+  const noitesNoMes = p => Object.entries(h.celulas[p.nome]).filter(([d, c]) => d.slice(0, 7) === h.mes && tipoTurno(c) === 'N').length
   const marcar = (p, d, t) => {
     h.celulas[p.nome][d] = { estado: 'trabalho', entrada: t.entrada, saida: t.saida, fixo: false }
     quota[chave(p, semanaDe[d])]--
   }
-  function escolher(area, d, t, { soRegulares = false } = {}) {
-    const cands = pessoas.filter(p => p.area === area && (!soRegulares || !p.extra))
+  function escolher(area, d, t, { soRegulares = false, semReforco = false } = {}) {
+    const cands = pessoas.filter(p => p.area === area && (!soRegulares || !p.extra) && !(semReforco && p.reforco))
       .map(p => ({ p, t: typeof t === 'function' ? t(p) : t }))
       .filter(({ p, t }) => pode(p, d, t))
       .sort((a, b) => pontos(b.p, d, b.t) - pontos(a.p, d, a.t) || a.p.nome.localeCompare(b.p.nome))
@@ -398,7 +410,8 @@ export function preencher(h0) {
     // Receção: noite, manhã e tarde até ao mínimo; depois os dias a mais; por fim quem tem mesmo de trabalhar.
     const q = precisaRececao(h, d)
     for (const k of ['N', 'M', 'T']) {
-      while (coberturaRececao(h, d)[k] < q[k] && escolher('rececao', d, TURNOS_RECECAO[k])) { /* continua */ }
+      // Quem faz o reforço (Juan) só entra num turno se, sem ele, o turno ficasse sem ninguém.
+      while (coberturaRececao(h, d)[k] < q[k] && escolher('rececao', d, TURNOS_RECECAO[k], { semReforco: coberturaRececao(h, d)[k] > 0 })) { /* continua */ }
     }
     // Turno a mais na receção: 2.º de manhã nos dias de semana (dispensa o reforço das 8h–12h), senão 12h–20h.
     const extraTurnos = () => (ehAlta(h, d) ? ['R', 'T', 'M'] : coberturaRececao(h, d).M < 2 ? ['M', 'R', 'T'] : ['R', 'T', 'M'])
@@ -410,7 +423,9 @@ export function preencher(h0) {
       if (p.extra || p.reforco || h.celulas[p.nome][d]) continue
       if (folgaPlaneada.has(fk(p, d)) && urgencia(p, d) < 1) continue
       if (quota[chave(p, semanaDe[d])] <= 0) continue
-      const opcoes = p.area === 'limpeza' ? [horarioLimpeza(p, d)] : extraTurnos().concat(['N']).map(k => TURNOS_RECECAO[k])
+      // Noite a mais só se ainda faltar alguém à noite (senão, quem vem de uma noite fica de folga).
+      const extraN = coberturaRececao(h, d).N < precisaRececao(h, d).N ? ['N'] : []
+      const opcoes = p.area === 'limpeza' ? [horarioLimpeza(p, d)] : extraTurnos().concat(extraN).map(k => TURNOS_RECECAO[k])
       const t = opcoes.find(o => pode(p, d, o))
       if (t) marcar(p, d, t)
     }
@@ -514,7 +529,8 @@ const maisFrequente = lista => {
 // a Silvia passa a part-time em janeiro (dias por semana a confirmar).
 // Depois (29/12): o Juan faz o reforço das 8h às 12h pelo menos 2 vezes por semana, sempre à quarta
 // (a gerência não pode vir às 8h às quartas); a Silvia 3 dias por semana (no máximo 4).
-export const EQUIPA_INICIAL = { juan: { reforco: true, extra: true, diasSemana: 2 }, silvia: { diasSemana: 3 } }
+// O Fábio é o rececionista noturno; as noites das folgas dele repartem-se pelos rececionistas de dia.
+export const EQUIPA_INICIAL = { juan: { reforco: true, extra: true, diasSemana: 2 }, silvia: { diasSemana: 3 }, fabio: { noturno: true, turnos: ['N'] } }
 
 // Configuração de uma pessoa deduzida dos turnos que já tem (área, turnos, horário habitual).
 export function pessoaDosTurnos(nome, area, dias, anterior) {
@@ -551,8 +567,10 @@ export function importarFolha(ws, mes, equipaAnterior = []) {
     if (!t) return
     if (t === 'dia') { blocos.push({ diaCol: col + 1, pessoas: [] }); return }
     if (!blocos.length || typeof v !== 'string') return
-    if (!/[a-z]/.test(t)) { ignorados.push(String(v).trim()); return }
-    blocos[blocos.length - 1].pessoas.push({ col, nome: String(v).trim() })
+    // Coluna "?" = pessoa ainda por definir (ex.: quem vai substituir o Fábio).
+    const nome = /[a-z]/.test(t) ? String(v).trim() : `Por definir${ignorados.length ? ` ${ignorados.length + 1}` : ''}`
+    if (!/[a-z]/.test(t)) ignorados.push(nome)
+    blocos[blocos.length - 1].pessoas.push({ col, nome })
   })
   if (!blocos.length) throw new Error(`A folha "${ws.name}" não tem a coluna "DIA" na primeira linha.`)
   const diaCol = blocos[0].diaCol
@@ -622,6 +640,82 @@ export function novoMes(mes, anterior) {
     }
   }
   return { versao: 1, mes, inicio, fim, equipa, celulas, regras: { ...REGRAS_BASE, ...(anterior?.regras || {}) } }
+}
+
+// Os últimos dias do mês anterior (antes do dia 1) vêm sempre do horário desse mês, tal como está agora.
+export function comContexto(h, anterior) {
+  if (!h || !anterior?.celulas) return h
+  const fimAnt = maisDias(`${h.mes}-01`, -1)
+  const celulas = { ...h.celulas }
+  for (const p of h.equipa) {
+    const dias = { ...(celulas[p.nome] || {}) }
+    for (const d of datasEntre(h.inicio, fimAnt)) {
+      const c = anterior.celulas[p.nome]?.[d]
+      if (c) dias[d] = { ...c, fixo: true }; else delete dias[d]
+    }
+    celulas[p.nome] = dias
+  }
+  return { ...h, celulas }
+}
+
+// Pessoa nova acrescentada à mão na página.
+export function novaPessoa(nome, area) {
+  return area === 'rececao'
+    ? { nome, area, ativo: true, diasSemana: 5, extra: false, turnos: ['M', 'T', 'N'] }
+    : { nome, area, ativo: true, diasSemana: 5, extra: false, habitual: { entrada: '07:00', saida: '15:30' }, habitualFds: null }
+}
+
+// Marca um intervalo de dias (ex.: férias aprovadas) para uma pessoa; fica fixo.
+export function marcarIntervalo(h, nome, de, ate, estado) {
+  const dias = { ...(h.celulas[nome] || {}) }
+  for (const d of datasEntre(de, ate)) if (d >= h.inicio && d <= h.fim) dias[d] = { estado, fixo: true }
+  return { ...h, celulas: { ...h.celulas, [nome]: dias } }
+}
+
+// ---------- Pedidos dos colaboradores ----------
+// { id, pessoa, tipo, de, ate, nota }: folga, férias e "não pode" entram na grelha como fixos;
+// preferência de turno (manhã/tarde/noite) é tida em conta ao sugerir, mas pode não dar.
+export const TIPOS_PEDIDO = {
+  folga: 'Folga', ferias: 'Férias', indisponivel: 'Não pode', M: 'Prefere manhã', T: 'Prefere tarde', N: 'Prefere noite',
+}
+const ehMarcacao = tipo => ['folga', 'ferias', 'indisponivel'].includes(tipo)
+
+export function aplicarPedidos(h) {
+  const celulas = { ...h.celulas }
+  for (const ped of h.pedidos || []) {
+    if (!ehMarcacao(ped.tipo) || !celulas[ped.pessoa] && !h.equipa.some(p => p.nome === ped.pessoa)) continue
+    const dias = { ...(celulas[ped.pessoa] || {}) }
+    for (const d of datasEntre(ped.de, ped.ate || ped.de)) {
+      if (d < h.inicio || d > h.fim || d.slice(0, 7) !== h.mes) continue
+      const c = dias[d]
+      if (c?.fixo !== false && c && !c.pedido) continue // já estava marcado à mão: não se muda (fica como conflito)
+      dias[d] = { estado: ped.tipo, fixo: true, pedido: ped.id }
+    }
+    celulas[ped.pessoa] = dias
+  }
+  return { ...h, celulas }
+}
+
+// Sugere o horário do mês: põe os pedidos na grelha e preenche o resto.
+export const sugerir = h => preencher(aplicarPedidos(h))
+
+// Como ficou cada pedido: cumprido, cumprido com problemas (ex.: turno sem ninguém nesse dia) ou não deu.
+export function estadoPedidos(h) {
+  const lista = avisos(h).filter(a => a.grave)
+  return (h.pedidos || []).map(ped => {
+    const area = h.equipa.find(p => p.nome === ped.pessoa)?.area
+    const dias = datasEntre(ped.de, ped.ate || ped.de).filter(d => d.slice(0, 7) === h.mes)
+    const falhas = [], problemas = []
+    for (const d of dias) {
+      const c = h.celulas[ped.pessoa]?.[d]
+      if (ehMarcacao(ped.tipo)) {
+        if (c?.estado !== ped.tipo) falhas.push(`${diaDoMes(d)}: já estava ${c ? textoCelula(c) : 'vazio'}`)
+      } else if (c?.estado === 'trabalho' && tipoTurno(c) !== ped.tipo) falhas.push(`${diaDoMes(d)}: ficou ${textoCelula(c)}`)
+      for (const a of lista) if (a.data === d && (a.area === area || a.pessoa === ped.pessoa)) problemas.push(`${diaDoMes(d)}: ${a.texto}`)
+    }
+    const estado = falhas.length ? 'falhou' : problemas.length ? 'problema' : 'ok'
+    return { ...ped, estado, falhas, problemas: [...new Set(problemas)] }
+  })
 }
 
 // ---------- Exportar para Excel (mesmo formato do horário: dá para os Ordenados e para o Google Sheets) ----------
