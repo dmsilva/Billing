@@ -149,7 +149,7 @@ describe('idas às lojas pelas faturas', () => {
     expect(idasDasFaturas(fat, 2026, 12)).toEqual({ 2: ['ikea', 'lidl'], 5: ['leroy'], 9: ['makro'] })
   })
   it('cada ida entra no mapa, da mesma pessoa que vai ao Chalet nesse dia', () => {
-    const m = gerarMapa({ ano: 2026, mes: 12, idas: idasDasFaturas(fat, 2026, 12), config: CAL })
+    const m = gerarMapa({ ano: 2026, mes: 12, idas: idasDasFaturas(fat, 2026, 12), config: { ...CAL, diasSemViagem: [] } })
     const todas = m.recibos.flatMap(r => r.linhas)
     expect(todas.filter(l => l.dia === 2).map(l => l.local).sort()).toEqual(['IKEA', 'Lidl', 'Unidade Chalet do Lago'])
     expect(todas.find(l => l.local === 'IKEA').kms).toBe(28)
@@ -295,10 +295,27 @@ describe('dezembro de 2026 pelo extrato da CGD', () => {
     const ikea = linhas.filter(l => l.local === 'IKEA')
     expect(ikea.map(l => [l.data, l.kms])).toEqual([['2026-12-17', 18]])
     expect(linhas.filter(l => l.local === 'Makro').length).toBe(5)
-    expect(Math.abs(mapa.recibos[0].total - mapa.recibos[1].total)).toBeLessThanOrEqual(50)
+    // Sem viagens no dia de Natal (o dia certo da ida do Joel a Ponte de Sor ainda vem do Daniel).
+    expect(mapa.registos.some(r => r.data === '2026-12-25')).toBe(false)
   })
   it('quem já tinha as lojas guardadas também recebe o IKEA de Alfragide', () => {
     const { cfg } = calcularMapa({ invoices: [], ano: 2026, mes: 12, guardado: { config: { lojas: [{ chave: 'makro', procura: 'makro', local: 'Makro', cidade: 'Lisboa', kms: 20 }] } } })
     expect(cfg.lojas.find(l => l.chave === 'ikea-alfragide').kms).toBe(18)
+  })
+})
+
+describe('dia de Natal', () => {
+  it('a partir de 2027 o dia 25/12 nem entra no sorteio e os totais ficam equilibrados', () => {
+    const m = calcularMapa({ invoices: [], ano: 2027, mes: 12 }).mapa
+    expect(m.registos.some(r => r.data === '2027-12-25')).toBe(false)
+    expect(Math.abs(m.recibos[0].total - m.recibos[1].total)).toBeLessThanOrEqual(50)
+  })
+  it('não há viagens a 25/12 e os outros dias ficam iguais', () => {
+    const com = calcularMapa({ invoices: [], ano: 2026, mes: 12 }).mapa
+    const sem = calcularMapa({ invoices: [], ano: 2026, mes: 12, guardado: { config: { diasSemViagem: [] } } }).mapa
+    expect(com.registos.some(r => r.data === '2026-12-25')).toBe(false)
+    expect(sem.registos.some(r => r.data === '2026-12-25')).toBe(true)
+    const resto = m => m.registos.filter(r => r.data !== '2026-12-25').map(r => [r.data, r.pessoa, r.linhas.map(l => l.local).join('+')])
+    expect(resto(com)).toEqual(resto(sem))
   })
 })

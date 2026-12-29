@@ -22,6 +22,9 @@ export const CONFIG_PADRAO = {
   // Fim de um período diferente do normal: { 'AAAA-MM': 'AAAA-MM-DD' }; o mês seguinte começa no dia a seguir.
   // Ex.: { "2027-03": "2027-03-24" } faz março acabar a 24 e abril começar a 25. Ajustável na página.
   fimPeriodos: {},
+  // Dias do ano sem viagens ('MM-DD'). Daniel, 2026-12-29: ninguém vai trabalhar no dia de Natal.
+  // Não entram no sorteio (nem Ponte de Sor nem Chalet); ver SEM_VIAGEM_DEPOIS para dezembro de 2026.
+  diasSemViagem: ['12-25'],
   pessoas: [
     { nome: 'Patricia Jesus Pereira', viatura: 'AG-44-IG' },
     { nome: 'Joel Matias Santos Mendes', viatura: 'AR-65-LL' },
@@ -222,11 +225,17 @@ function linha(destino, rnd) {
 
 // Gera o mapa do mês (período de `periodoDoMes`). `idas` = { data ou dia do mês: [chaves das lojas] };
 // `makro` = datas (ou dias do mês) com Makro (atalho).
+const SEM_VIAGEM_DEPOIS = ['2026-12']
+
 export function gerarMapa({ ano, mes, idas = {}, makro = [], config = CONFIG_PADRAO, variante = 0 }) {
   const cfg = juntarConfig(config)
   const rnd = sorteio(`mapa-kms-${ano}-${mes}-${variante}`)
   const periodo = periodoDoMes(ano, mes, cfg.diaInicio, cfg.fimPeriodos)
-  const semanas = semanasDoPeriodo(periodo)
+  const sem = new Set(Array.isArray(cfg.diasSemViagem) ? cfg.diasSemViagem : [])
+  const semViagem = d => sem.has(d.slice(5, 10))
+  // Dezembro de 2026 já foi entregue antes desta regra: aí o dia sai depois do sorteio, para os outros dias ficarem iguais.
+  const depois = SEM_VIAGEM_DEPOIS.includes(`${ano}-${pad(mes)}`)
+  const semanas = semanasDoPeriodo(periodo).map(s => (depois ? s : s.filter(d => !semViagem(d)))).filter(s => s.length)
   const uteis = semanas.flat()
   const chave = k => (/^\d{1,2}$/.test(String(k)) ? isoDia(ano, mes, Number(k)) : String(k))
   const todas = juntarIdas(idas, idasDeDias(makro, 'makro'))
@@ -273,7 +282,8 @@ export function gerarMapa({ ano, mes, idas = {}, makro = [], config = CONFIG_PAD
     }
     return { data, dia: Number(data.slice(8, 10)), rotulo: rotuloDia(data), pessoa: dono.get(data), linhas }
   })
-  return montar({ ano, mes, cfg, periodo, registos: equilibrar(registos, cfg, rnd), variante })
+  const finais = equilibrar(registos, cfg, rnd).filter(r => !semViagem(r.data))
+  return montar({ ano, mes, cfg, periodo, registos: finais, variante })
 }
 
 const kmsDia = r => r.linhas.reduce((s, l) => s + (Number(l.kms) || 0), 0)
