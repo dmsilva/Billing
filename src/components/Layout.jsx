@@ -52,6 +52,7 @@ export const PAGES = [
   { section: 'PESSOAL E DEFINIÇÕES' },
   { label: 'Quem trabalha', icon: '◷', title: 'Quem trabalha', tabs: [
     { path: '/quem-trabalha', label: 'Quem trabalha', sub: 'Escala do Portal do Colaborador · manhã, tarde, noite, férias e folgas' },
+    { path: '/horario', label: 'Fazer o horário', sub: 'Importar o horário do mês, preencher o que falta e ver os avisos (turnos vazios, descanso)' },
   ] },
   { label: 'Ordenados', icon: '☷', title: 'Ordenados', tabs: [
     { path: '/ordenados', label: 'Para a contabilidade', sub: 'Folha para a contabilidade a partir do horário' },
@@ -78,7 +79,7 @@ export function pageFor(pathname) {
 
 // Páginas onde se importam outros ficheiros (extratos, caixas, recibos) ou se anexa a uma fatura existente:
 // aí largar um ficheiro não cria uma fatura nova.
-const NO_GLOBAL_DROP = ['/movimentos', '/entradas', '/caixa', '/caixas-rececao', '/ordenados', '/salarios-banco', '/mapa-kms', '/configuracao', '/faturas/']
+const NO_GLOBAL_DROP = ['/horario', '/movimentos', '/entradas', '/caixa', '/caixas-rececao', '/ordenados', '/salarios-banco', '/mapa-kms', '/configuracao', '/faturas/']
 
 function LocalBanner() {
   async function reset() {
