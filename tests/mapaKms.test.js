@@ -138,18 +138,18 @@ import { idasDasFaturas } from '../src/lib/mapaKms.js'
 
 describe('idas às lojas pelas faturas', () => {
   const fat = [
-    { data: '2026-12-02', fornecedor: 'IKEA Portugal - Moveis e Decoração, Lda', estado: 'Validada' },
-    { data: '2026-12-02', fornecedor: 'Lidl & Companhia', estado: 'Por validar' },
-    { data: '2026-12-05', fornecedor: 'LEROY MERLIN - Bricolage', estado: 'Validada' },
-    { data: '2026-12-09', fornecedor: 'Makro Cash & Carry', estado: 'Validada' },
-    { data: '2026-12-10', fornecedor: 'Continente', estado: 'Validada' },
-    { data: '2026-12-11', fornecedor: 'IKEA', estado: 'Rejeitada' },
+    { data: '2027-12-02', fornecedor: 'IKEA Portugal - Moveis e Decoração, Lda', estado: 'Validada' },
+    { data: '2027-12-02', fornecedor: 'Lidl & Companhia', estado: 'Por validar' },
+    { data: '2027-12-05', fornecedor: 'LEROY MERLIN - Bricolage', estado: 'Validada' },
+    { data: '2027-12-09', fornecedor: 'Makro Cash & Carry', estado: 'Validada' },
+    { data: '2027-12-10', fornecedor: 'Continente', estado: 'Validada' },
+    { data: '2027-12-11', fornecedor: 'IKEA', estado: 'Rejeitada' },
   ]
   it('reconhece IKEA, Lidl, Leroy Merlin e Makro', () => {
-    expect(idasDasFaturas(fat, 2026, 12)).toEqual({ 2: ['ikea', 'lidl'], 5: ['leroy'], 9: ['makro'] })
+    expect(idasDasFaturas(fat, 2027, 12)).toEqual({ 2: ['ikea', 'lidl'], 5: ['leroy'], 9: ['makro'] })
   })
   it('cada ida entra no mapa, da mesma pessoa que vai ao Chalet nesse dia', () => {
-    const m = gerarMapa({ ano: 2026, mes: 12, idas: idasDasFaturas(fat, 2026, 12), config: { ...CAL, diasSemViagem: [] } })
+    const m = gerarMapa({ ano: 2027, mes: 12, idas: idasDasFaturas(fat, 2027, 12), config: CAL })
     const todas = m.recibos.flatMap(r => r.linhas)
     expect(todas.filter(l => l.dia === 2).map(l => l.local).sort()).toEqual(['IKEA', 'Lidl', 'Unidade Chalet do Lago'])
     expect(todas.find(l => l.local === 'IKEA').kms).toBe(28)
@@ -310,12 +310,44 @@ describe('dia de Natal', () => {
     expect(m.registos.some(r => r.data === '2027-12-25')).toBe(false)
     expect(Math.abs(m.recibos[0].total - m.recibos[1].total)).toBeLessThanOrEqual(50)
   })
+  it('dezembro de 2026: o Joel foi a Ponte de Sor a 13/12 em vez de 25/12', () => {
+    const m = calcularMapa({ invoices: [], ano: 2026, mes: 12 }).mapa
+    const d13 = m.registos.find(r => r.data === '2026-12-13')
+    expect(d13.pessoa).toBe(1)
+    expect(d13.linhas.map(l => [l.local, l.kms])).toEqual([['Ponte de Sor', 284]])
+  })
   it('não há viagens a 25/12 e os outros dias ficam iguais', () => {
     const com = calcularMapa({ invoices: [], ano: 2026, mes: 12 }).mapa
     const sem = calcularMapa({ invoices: [], ano: 2026, mes: 12, guardado: { config: { diasSemViagem: [] } } }).mapa
     expect(com.registos.some(r => r.data === '2026-12-25')).toBe(false)
     expect(sem.registos.some(r => r.data === '2026-12-25')).toBe(true)
-    const resto = m => m.registos.filter(r => r.data !== '2026-12-25').map(r => [r.data, r.pessoa, r.linhas.map(l => l.local).join('+')])
+    const resto = m => m.registos.filter(r => r.data !== '2026-12-25' && r.data !== '2026-12-13').map(r => [r.data, r.pessoa, r.linhas.map(l => l.local).join('+')])
     expect(resto(com)).toEqual(resto(sem))
+  })
+})
+
+describe('marcar os dias à mão', () => {
+  const fat = [{ data: '2026-12-23', fornecedor: 'Makro Cash & Carry Portugal, S.A.', estado: 'Por validar' }]
+  const guardado = marcas => ({ meses: { '2026-12': { modo: 'marcar', marcas } } })
+  it('só entra o que está marcado, sem sorteio nem equilíbrio', () => {
+    const { mapa } = calcularMapa({ invoices: fat, ano: 2026, mes: 12, guardado: guardado({
+      '2026-11-30': { pessoa: 0, destino: 'chalet' },
+      '2026-12-02': { pessoa: 1, destino: 'ponteSor' },
+      '2026-12-23': { pessoa: 1, destino: 'chalet' },
+    }) })
+    const [p, j] = mapa.recibos
+    // 30/11 Patrícia: Lidl (extrato) + Chalet; 2/12 Joel: Ponte de Sor; 23/12 Joel: Makro + Chalet
+    expect(p.linhas.map(l => [l.rotulo, l.local])).toEqual([['30/11', 'Lidl'], ['30/11', 'Unidade Chalet do Lago']])
+    expect(j.linhas.map(l => [l.rotulo, l.kms])).toEqual([['02/12', 284], ['23/12', 20], ['23/12', 214]])
+    expect(p.totalKms).toBe(224)
+    expect(j.total).toBe(207.2)
+    // Dias com idas às lojas ainda sem pessoa
+    expect(mapa.porMarcar).toEqual(['2026-12-01', '2026-12-04', '2026-12-07', '2026-12-10', '2026-12-11', '2026-12-15', '2026-12-17'])
+  })
+  it('dia de compras sem destino conta só as lojas; o tempo não muda quando se marcam outros dias', () => {
+    const a = calcularMapa({ invoices: [], ano: 2026, mes: 12, guardado: guardado({ '2026-12-17': { pessoa: 0 } }) }).mapa
+    expect(a.recibos[0].linhas.map(l => l.local).sort()).toEqual(['IKEA', 'Lidl'])
+    const b = calcularMapa({ invoices: [], ano: 2026, mes: 12, guardado: guardado({ '2026-12-17': { pessoa: 0 }, '2026-12-01': { pessoa: 1, destino: 'chalet' } }) }).mapa
+    expect(b.recibos[0].linhas).toEqual(a.recibos[0].linhas)
   })
 })

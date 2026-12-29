@@ -226,6 +226,9 @@ function linha(destino, rnd) {
 // Gera o mapa do mês (período de `periodoDoMes`). `idas` = { data ou dia do mês: [chaves das lojas] };
 // `makro` = datas (ou dias do mês) com Makro (atalho).
 const SEM_VIAGEM_DEPOIS = ['2026-12']
+// Viagens confirmadas pelo Daniel que entram no mapa sorteado sem mudar os outros dias.
+// 2026-12-29: o Joel foi a Ponte de Sor a 13/12 (não a 25/12).
+export const VIAGENS_CONFIRMADAS = { '2026-12': [{ data: '2026-12-13', pessoa: 1, destino: 'ponteSor' }] }
 
 export function gerarMapa({ ano, mes, idas = {}, makro = [], config = CONFIG_PADRAO, variante = 0 }) {
   const cfg = juntarConfig(config)
@@ -282,8 +285,38 @@ export function gerarMapa({ ano, mes, idas = {}, makro = [], config = CONFIG_PAD
     }
     return { data, dia: Number(data.slice(8, 10)), rotulo: rotuloDia(data), pessoa: dono.get(data), linhas }
   })
-  const finais = equilibrar(registos, cfg, rnd).filter(r => !semViagem(r.data))
+  let finais = equilibrar(registos, cfg, rnd).filter(r => !semViagem(r.data))
+  for (const v of VIAGENS_CONFIRMADAS[`${ano}-${pad(mes)}`] || []) {
+    const destino = cfg.destinos[v.destino]
+    if (!destino || v.data < periodo.inicio || v.data > periodo.fim) continue
+    const antes = finais.find(r => r.data === v.data)
+    const lojas = antes ? antes.linhas.filter(l => l.objetivo === 'Compras') : []
+    const nova = { data: v.data, dia: Number(v.data.slice(8, 10)), rotulo: rotuloDia(v.data), pessoa: v.pessoa, linhas: [...lojas, linha(destino, sorteio(`mapa-kms-tempo-${v.data}-${v.destino}`))] }
+    finais = [...finais.filter(r => r.data !== v.data), nova].sort((a, b) => a.data.localeCompare(b.data))
+  }
   return montar({ ano, mes, cfg, periodo, registos: finais, variante })
+}
+
+// Modo "marcar os dias": cada dia diz quem viajou (0, 1 ou ninguém) e para onde (chalet, ponteSor ou só lojas).
+// As idas às lojas desse dia vão para a mesma pessoa (nunca os dois no mesmo dia). Nada é sorteado nem equilibrado:
+// os totais são o que estiver marcado. Dias com idas às lojas ainda sem pessoa ficam em `porMarcar`.
+export function mapaMarcado({ ano, mes, idas = {}, config = CONFIG_PADRAO, marcas = {} }) {
+  const cfg = juntarConfig(config)
+  const periodo = periodoDoMes(ano, mes, cfg.diaInicio, cfg.fimPeriodos)
+  const lojaPor = new Map(cfg.lojas.map(l => [l.chave, l]))
+  const registos = [], porMarcar = []
+  for (const data of periodo.datas) {
+    const m = marcas?.[data] || {}
+    const lojas = (idas[data] || []).filter(k => lojaPor.has(k))
+    const destino = cfg.destinos[m.destino]
+    if (!lojas.length && !destino) continue
+    if (m.pessoa !== 0 && m.pessoa !== 1) { porMarcar.push(data); continue }
+    // Tempo de permanência: o mesmo para o mesmo dia e sítio, mude o que mudar nos outros dias.
+    const linhaDe = (d, k) => linha(d, sorteio(`mapa-kms-tempo-${data}-${k}`))
+    const linhas = [...lojas.map(k => linhaDe(lojaPor.get(k), k)), ...(destino ? [linhaDe(destino, m.destino)] : [])]
+    registos.push({ data, dia: Number(data.slice(8, 10)), rotulo: rotuloDia(data), pessoa: m.pessoa, linhas })
+  }
+  return { ...montar({ ano, mes, cfg, periodo, registos }), marcado: true, porMarcar }
 }
 
 const kmsDia = r => r.linhas.reduce((s, l) => s + (Number(l.kms) || 0), 0)
@@ -531,6 +564,7 @@ export function calcularMapa({ invoices, ano, mes, guardado = {} }) {
   const tirar = [...(doMes.idasTirar || []), ...(doMes.makroTirar || []).map(d => `${d}:makro`)].map(t => { const [d, k] = t.split(':'); return `${data(d)}:${k}` })
   const idas = juntarIdas(automaticas, ...extra.map(x => ({ [x.data]: [x.loja] })))
   for (const t of tirar) { const [d, k] = t.split(':'); if (idas[d]) idas[d] = idas[d].filter(x => x !== k) }
+  if (doMes.modo === 'marcar') return { cfg, doMes, periodo, automaticas, idas, mapa: mapaMarcado({ ano, mes, idas, config: cfg, marcas: doMes.marcas }) }
   const base = gerarMapa({ ano, mes, idas, config: cfg, variante: doMes.variante || 0 })
   const mapa = (doMes.trocas || []).reduce((r, d) => trocarPessoa(r, d), base)
   return { cfg, doMes, periodo, automaticas, idas, mapa }

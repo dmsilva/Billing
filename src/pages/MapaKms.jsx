@@ -33,6 +33,7 @@ export default function MapaKms() {
   const chaveMes = `${ano}-${String(m).padStart(2, '0')}`
   const { cfg, doMes, periodo, automaticas, idas, mapa } = useMemo(() => calcularMapa({ invoices, ano, mes: m, guardado }), [invoices, ano, m, guardado])
   const variante = doMes.variante || 0
+  const marcar = doMes.modo === 'marcar'
   const [verDefs, setVerDefs] = useState(false)
   const [novaData, setNovaData] = useState('')
   const [novaLoja, setNovaLoja] = useState('makro')
@@ -73,6 +74,10 @@ export default function MapaKms() {
     mudarMes({ trocas: [...t] })
   }
   const baralhar = () => mudarMes({ variante: variante + 1, trocas: [] })
+  const marcarDia = (data, campo, v) => {
+    const atual = doMes.marcas?.[data] || {}
+    mudarMes({ marcas: { ...(doMes.marcas || {}), [data]: { ...atual, [campo]: v } } })
+  }
   const extrasAtuais = () => [...(doMes.idasExtra || []).map(x => ({ data: aData(x.data ?? x.dia), loja: x.loja })), ...(doMes.makroExtra || []).map(d => ({ data: aData(d), loja: 'makro' }))]
   const tirarAtuais = () => [...(doMes.idasTirar || []), ...(doMes.makroTirar || []).map(d => `${d}:makro`)].map(t => { const [d, k] = t.split(':'); return `${aData(d)}:${k}` })
   function juntarIda() {
@@ -116,7 +121,9 @@ export default function MapaKms() {
           <span className="muted">de {rotuloDia(periodo.inicio)} a</span>
           <input type="date" value={periodo.fim} min={periodo.inicio} aria-label="Último dia deste mapa" title="Último dia deste mapa (o do mês seguinte começa no dia a seguir)"
             onChange={e => { if (e.target.value) mudarConfig({ ...cfg, fimPeriodos: { ...cfg.fimPeriodos, [chaveMes]: e.target.value } }) }} />
-          <button className="secondary" onClick={baralhar} title="Sorteia outra vez os dias de cada um e de Ponte de Sor">Baralhar outra vez</button>
+          {!marcar && <button className="secondary" onClick={baralhar} title="Sorteia outra vez os dias de cada um e de Ponte de Sor">Baralhar outra vez</button>}
+          <button className="secondary" onClick={() => mudarMes({ modo: marcar ? 'sorteio' : 'marcar' })}
+            title={marcar ? 'Volta ao mapa sorteado (as marcações ficam guardadas)' : 'Marcar em cada dia quem foi e onde'}>{marcar ? 'Voltar ao sorteio' : 'Marcar os dias à mão'}</button>
           <button className="link-btn" onClick={() => setVerDefs(v => !v)}>{verDefs ? 'Esconder definições' : 'Definições (km, preço, viaturas)'}</button>
         </div>
         <div className="notice">
@@ -139,7 +146,8 @@ export default function MapaKms() {
           </div>
           <div className="muted small">Envia o print da app da Makro (lista de faturas) e as datas entram sozinhas. Também contam sozinhas as faturas na app de {cfg.lojas.map(l => l.local).join(', ')} (lojas e kms em Definições). Podes juntar ou tirar uma ida à mão.</div>
         </div>
-        {(() => {
+        {marcar && <MarcarDias periodo={periodo} idas={idas} marcas={doMes.marcas || {}} cfg={cfg} nomeLoja={nomeLoja} marcarDia={marcarDia} porMarcar={mapa.porMarcar} />}
+        {!marcar && (() => {
           const dif = Math.abs(mapa.recibos[0].total - mapa.recibos[1].total)
           const max = Number(cfg.diferencaMaxima) || 0
           return <div className={`notice ${dif > max ? 'warn' : 'ok'}`}>Diferença entre os dois: <strong>{euro(dif)}</strong>{dif > max ? ` (mais de ${euro(max)}: carrega em "Baralhar outra vez" ou desfaz as trocas à mão)` : ` (máximo ${euro(max)})`}</div>
@@ -158,7 +166,7 @@ export default function MapaKms() {
                     <td>{l.tempo}</td>
                     <td>{l.objetivo}</td>
                     <td className="money">{l.kms}</td>
-                    <td>{(k === 0 || rec.linhas[k - 1].data !== l.data) && <button className="link-btn small" title={`Passar o dia ${l.rotulo} para ${mapa.recibos[1 - i].nome}`} onClick={() => trocar(l.data)}>⇄</button>}</td>
+                    <td>{!marcar && (k === 0 || rec.linhas[k - 1].data !== l.data) && <button className="link-btn small" title={`Passar o dia ${l.rotulo} para ${mapa.recibos[1 - i].nome}`} onClick={() => trocar(l.data)}>⇄</button>}</td>
                   </tr>
                 )) : <Empty colSpan={6}>Sem dias.</Empty>}</tbody>
                 <tfoot>
@@ -172,6 +180,40 @@ export default function MapaKms() {
         </div>
       </Panel>
     </>
+  )
+}
+
+// Uma linha por dia do período: quem foi e para onde. As idas às lojas já aparecem no dia certo.
+function MarcarDias({ periodo, idas, marcas, cfg, nomeLoja, marcarDia, porMarcar = [] }) {
+  const nomes = { chalet: cfg.destinos.chalet.local, ponteSor: cfg.destinos.ponteSor.local }
+  return (
+    <div className="notice" style={{ marginTop: 8 }}>
+      <strong>Marca em cada dia quem foi e onde.</strong>{' '}
+      <span className="muted small">As idas às lojas desse dia contam para a mesma pessoa. Os totais são só o que estiver marcado, sem sorteio nem acerto entre os dois.</span>
+      {porMarcar.length > 0 && <div className="warn" style={{ marginTop: 4 }}>Falta escolher a pessoa em: {porMarcar.map(rotuloDia).join(', ')}.</div>}
+      <div className="tablewrap" style={{ marginTop: 6 }}><table className="mini-table">
+        <thead><tr><th>Dia</th><th>Quem foi</th><th>Destino</th><th>Lojas</th></tr></thead>
+        <tbody>{periodo.datas.map(d => {
+          const m = marcas[d] || {}
+          const lojas = idas[d] || []
+          return (
+            <tr key={d} className={semanaDe(d) === 'dom' && !lojas.length && !m.destino ? 'muted' : ''}>
+              <td><strong>{rotuloDia(d)}</strong> <span className="muted small">{semanaDe(d)}</span></td>
+              <td><select value={m.pessoa ?? ''} aria-label={`Quem foi a ${rotuloDia(d)}`} onChange={e => marcarDia(d, 'pessoa', e.target.value === '' ? null : Number(e.target.value))}>
+                <option value="">—</option>
+                {cfg.pessoas.map((p, i) => <option key={i} value={i}>{p.nome.split(' ')[0]}</option>)}
+              </select></td>
+              <td><select value={m.destino || ''} aria-label={`Destino a ${rotuloDia(d)}`} onChange={e => marcarDia(d, 'destino', e.target.value || null)}>
+                <option value="">{lojas.length ? 'Só as lojas' : '—'}</option>
+                <option value="chalet">{nomes.chalet}</option>
+                <option value="ponteSor">{nomes.ponteSor}</option>
+              </select></td>
+              <td>{lojas.map(nomeLoja).join(', ')}</td>
+            </tr>
+          )
+        })}</tbody>
+      </table></div>
+    </div>
   )
 }
 
