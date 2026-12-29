@@ -277,3 +277,28 @@ describe('período de 27 a 26', () => {
     expect(com.registos.find(r => r.data === '2026-11-05').pessoa).toBe(1 - dono)
   })
 })
+
+describe('dezembro de 2026 pelo extrato da CGD', () => {
+  const fat = [
+    { data: '2026-12-01', fornecedor: 'Leroy Merlin (BCM Bricolage S.A.)', estado: 'Validada' },
+    { data: '2026-12-17', fornecedor: 'Leroy Merlin (BCM Bricolage S.A.)', estado: 'Validada' },
+    { data: '2026-12-23', fornecedor: 'Makro Cash & Carry Portugal, S.A.', estado: 'Por validar' },
+    { data: '2026-12-23', fornecedor: 'Makro Cash & Carry Portugal, S.A.', estado: 'Por validar' },
+  ]
+  it('junta as idas do extrato às das faturas, sem contar a mesma ida duas vezes', () => {
+    const { idas, mapa } = calcularMapa({ invoices: fat, ano: 2026, mes: 12 })
+    expect(idas['2026-12-23']).toEqual(['makro'])
+    expect(idas['2026-12-01'].sort()).toEqual(['leroy', 'makro'])
+    expect(idas['2026-12-17'].sort()).toEqual(['ikea-alfragide', 'leroy', 'lidl'])
+    expect(idas['2026-11-30']).toEqual(['lidl'])
+    const linhas = mapa.recibos.flatMap(r => r.linhas)
+    const ikea = linhas.filter(l => l.local === 'IKEA')
+    expect(ikea.map(l => [l.data, l.kms])).toEqual([['2026-12-17', 18]])
+    expect(linhas.filter(l => l.local === 'Makro').length).toBe(5)
+    expect(Math.abs(mapa.recibos[0].total - mapa.recibos[1].total)).toBeLessThanOrEqual(50)
+  })
+  it('quem já tinha as lojas guardadas também recebe o IKEA de Alfragide', () => {
+    const { cfg } = calcularMapa({ invoices: [], ano: 2026, mes: 12, guardado: { config: { lojas: [{ chave: 'makro', procura: 'makro', local: 'Makro', cidade: 'Lisboa', kms: 20 }] } } })
+    expect(cfg.lojas.find(l => l.chave === 'ikea-alfragide').kms).toBe(18)
+  })
+})

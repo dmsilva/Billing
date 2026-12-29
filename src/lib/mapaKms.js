@@ -34,6 +34,7 @@ export const CONFIG_PADRAO = {
   // `procura` = palavra que aparece no fornecedor da fatura. Kms = ida e volta desde Lisboa.
   lojas: [
     { chave: 'makro', procura: 'makro', local: 'Makro', cidade: 'Lisboa', kms: 20, tempos: ['1 hora', '1,5 horas', '2 horas'], objetivo: 'Compras' },
+    { chave: 'ikea-alfragide', procura: 'ikea alfragide', local: 'IKEA', cidade: 'Alfragide', kms: 18, tempos: ['1 hora', '1,5 horas', '2 horas'], objetivo: 'Compras' },
     { chave: 'ikea', procura: 'ikea', local: 'IKEA', cidade: 'Loures', kms: 28, tempos: ['1 hora', '1,5 horas', '2 horas'], objetivo: 'Compras' },
     { chave: 'lidl', procura: 'lidl', local: 'Lidl', cidade: 'Lisboa', kms: 10, tempos: ['1 hora'], objetivo: 'Compras' },
     { chave: 'leroy', procura: 'leroy', local: 'Leroy Merlin', cidade: 'Telheiras', kms: 10, tempos: ['1 hora', '1,5 horas'], objetivo: 'Compras' },
@@ -46,6 +47,8 @@ export function juntarConfig(guardada) {
   const destinos = Object.fromEntries(Object.entries(CONFIG_PADRAO.destinos).map(([k, d]) => [k, { ...d, ...(g.destinos?.[k] || {}) }]))
   const pessoas = CONFIG_PADRAO.pessoas.map((p, i) => ({ ...p, ...(g.pessoas?.[i] || {}) }))
   let lojas = Array.isArray(g.lojas) ? g.lojas : CONFIG_PADRAO.lojas.map(l => ({ ...l }))
+  // Lojas novas da configuração padrão entram também em quem já tinha as lojas guardadas.
+  if (Array.isArray(g.lojas)) for (const l of CONFIG_PADRAO.lojas) if (!lojas.some(x => x.chave === l.chave)) lojas = [...lojas, { ...l }]
   // Configuração antiga: a Makro estava em destinos.makro.
   if (!Array.isArray(g.lojas) && g.destinos?.makro) lojas = lojas.map(l => (l.chave === 'makro' ? { ...l, ...g.destinos.makro } : l))
   lojas = lojas.map(l => ({ tempos: ['1 hora'], objetivo: 'Compras', ...l }))
@@ -151,6 +154,15 @@ export function idasNoPeriodo(faturas, p, lojas = CONFIG_PADRAO.lojas) {
 
 // Idas à Makro já conhecidas (lista de faturas da app da Makro enviada pelo Daniel em 2026-11-24; 25/11 dito por ele).
 export const MAKRO_CONHECIDAS = ['2026-10-23', '2026-10-27', '2026-11-03', '2026-11-09', '2026-11-13', '2026-11-20', '2026-11-25']
+
+// Outras idas já conhecidas, tiradas do extrato da CGD (dezembro de 2026: o sistema da Makro estava em baixo,
+// Daniel enviou o extrato em 2026-12-29). IKEA pela data-valor. { chave da loja: [datas] }
+export const IDAS_CONHECIDAS = {
+  makro: ['2026-12-01', '2026-12-04', '2026-12-10', '2026-12-15', '2026-12-23'],
+  lidl: ['2026-11-30', '2026-12-07', '2026-12-11', '2026-12-17'],
+  'ikea-alfragide': ['2026-12-17'],
+  leroy: ['2026-12-01'],
+}
 
 // Leitura automática de um print da lista de faturas da Makro (função ler-makro).
 export const MAKRO_SCHEMA = {
@@ -501,6 +513,7 @@ export function calcularMapa({ invoices, ano, mes, guardado = {} }) {
   const automaticas = juntarIdas(
     idasNoPeriodo(invoices, periodo, cfg.lojas),
     idasDeDias(datasNoPeriodo(MAKRO_CONHECIDAS, periodo), 'makro'),
+    ...Object.entries(IDAS_CONHECIDAS).map(([loja, datas]) => idasDeDias(datasNoPeriodo(datas, periodo), loja)),
     idasDeDias(datasNoPeriodo(guardado.makroDatas, periodo), 'makro'),
   )
   // Idas juntadas/tiradas à mão.
