@@ -25,6 +25,8 @@ const TABLES = {
   transferencias: { select: '*', order: 'data', optional: true },
   // Só existe depois de executar supabase/07_encargos_pessoal.sql.
   encargos_pessoal: { select: '*', order: 'mes', optional: true },
+  // Só existe depois de executar supabase/24_faturado_oficial.sql.
+  faturado_oficial: { select: '*', order: 'mes', optional: true },
   // Só existe depois de executar supabase/14_regras_fornecedor.sql.
   regras_fornecedor: { select: '*', order: 'fornecedor', optional: true },
   // Só existem depois de executar supabase/15_caixas_app.sql (caixas vindas da app da receção).
@@ -129,7 +131,7 @@ export function DataProvider({ children }) {
     }
   }, [state])
 
-  const value = { ...state, ...derived, paymentsReady: !missing.includes('invoice_payments'), creditsReady: !missing.includes('bank_credits') && !missing.includes('transferencias'), encargosReady: !missing.includes('encargos_pessoal'), regrasFornecedorReady: !missing.includes('regras_fornecedor'), caixasAppReady: !missing.includes('caixa_app_dias'), loading, error, online, reload, reloadAll, upsertLocal, removeLocal }
+  const value = { ...state, ...derived, paymentsReady: !missing.includes('invoice_payments'), creditsReady: !missing.includes('bank_credits') && !missing.includes('transferencias'), encargosReady: !missing.includes('encargos_pessoal'), faturadoOficialReady: !missing.includes('faturado_oficial'), regrasFornecedorReady: !missing.includes('regras_fornecedor'), caixasAppReady: !missing.includes('caixa_app_dias'), loading, error, online, reload, reloadAll, upsertLocal, removeLocal }
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>
 }
 

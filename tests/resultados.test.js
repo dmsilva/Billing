@@ -68,3 +68,22 @@ describe('encargos com pessoal', () => {
     expect(m.despesas).toBe(1250.1)
   })
 })
+
+describe('faturado oficial (InvoiceXpress)', () => {
+  const oficial = [{ mes: '2026-09', total: 5000, sem_iva: 4700, iva: 300, taxa_turistica: 400 }]
+  it('substitui caixa + banco do mês, sem os somar', () => {
+    const m = monthResult('2026-09', { ...data, oficial })
+    expect(m.faturado).toBe(5000)
+    expect(m.faturadoRegistado).toBe(1350.5)
+    expect(m.oficial.iva).toBe(300)
+    expect(m.resultado).toBe(3749.9)
+    expect(monthResult('2026-10', { ...data, oficial }).faturado).toBe(10)
+  })
+  it('mês sem caixa diária fica completo com faturado oficial e extrato', () => {
+    const semCaixa = { ...data, closes: data.closes.filter(c => c.data.startsWith('2026-10')), oficial }
+    const m = monthResult('2026-09', semCaixa)
+    expect(m.semCaixa).toBe(false)
+    expect(m.completo).toBe(true)
+    expect(monthResult('2026-09', { ...semCaixa, oficial: [] }).completo).toBe(false)
+  })
+})

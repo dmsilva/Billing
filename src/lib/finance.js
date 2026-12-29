@@ -323,7 +323,10 @@ export const creditCountsAsRevenue = c => c.conta_como_entrada !== false && !CRE
 export const isSalaryRow = r => supplierKey(r).grupo === 'Salários'
 
 // encargos: [{ mes, tsu, irs }] (TSU e IRS pagos dentro dos "Gastos do mês"; não somam às despesas).
-export function monthResult(month, { closes, credits, expenseRows, encargos = [] }) {
+// oficial: [{ mes, total, sem_iva, iva, taxa_turistica }] — faturado oficial do mês (InvoiceXpress,
+//   supabase/24_faturado_oficial.sql). Havendo valor, é ESSE o faturado do mês: a caixa diária e as
+//   entradas do banco desse mês ficam só para conferência (nunca se somam ao total oficial).
+export function monthResult(month, { closes, credits, expenseRows, encargos = [], oficial = [] }) {
   const cx = cashEntries(closes.filter(c => monthOf(c.data) === month))
   const cr = credits.filter(c => monthOf(c.data_mov) === month)
   const bancoList = cr.filter(creditCountsAsRevenue)
@@ -333,7 +336,9 @@ export function monthResult(month, { closes, credits, expenseRows, encargos = []
   const ex = expenseRows.filter(r => monthOf(r.data) === month)
   const t = totals(ex)
   const salarios = sumBy(ex.filter(isSalaryRow), r => r.valor)
-  const faturado = sum([cx.total, banco])
+  const of = oficial.find(o => o.mes === month && o.total != null)
+  const faturadoRegistado = sum([cx.total, banco])
+  const faturado = of ? Number(of.total) : faturadoRegistado
   const enc = encargos.find(e => e.mes === month)
   const tsu = Number(enc?.tsu || 0)
   const irs = Number(enc?.irs || 0)
@@ -344,6 +349,8 @@ export function monthResult(month, { closes, credits, expenseRows, encargos = []
     bancoPorTipo: [...porTipo].map(([tipo, vs]) => ({ tipo, total: sum(vs) })).sort((a, b) => b.total - a.total),
     foraDoFaturado: sumBy(cr.filter(c => !creditCountsAsRevenue(c)), c => c.valor),
     faturado,
+    faturadoRegistado,
+    oficial: of ? { total: Number(of.total), semIva: of.sem_iva == null ? null : Number(of.sem_iva), iva: of.iva == null ? null : Number(of.iva), taxaTuristica: of.taxa_turistica == null ? null : Number(of.taxa_turistica), origem: of.origem || 'InvoiceXpress' } : null,
     despesas: t.total,
     despesasCgd: t.cgd,
     despesasNumerario: t.numerario,
@@ -353,12 +360,13 @@ export function monthResult(month, { closes, credits, expenseRows, encargos = []
     pessoal: sum([salarios, tsu, irs]),
     resultado: sum([faturado, -t.total]),
     // Avisos de dados em falta (o resultado do mês pode estar incompleto).
-    semCaixa: cx.dias === 0,
+    semCaixa: cx.dias === 0 && !of,
     semEntradasBanco: cr.length === 0,
     semSaidas: ex.filter(r => r.kind === 'bank').length === 0,
     // Só há resultado quando o mês tem caixa diária e extrato de saídas; sem um dos lados o
     // "lucro" seria só o faturado (ou só despesas) e enganava.
-    completo: cx.dias > 0 && ex.some(r => r.kind === 'bank'),
+    // Com faturado oficial, a caixa diária deixa de ser precisa.
+    completo: (cx.dias > 0 || !!of) && ex.some(r => r.kind === 'bank'),
   }
 }
 

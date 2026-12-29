@@ -87,7 +87,7 @@ Nunca inventes números: usa sempre as ferramentas para consultar os dados antes
 Regras do negócio (seguem as da app):
 - Despesas = saídas CGD cujas categorias contam como despesa + faturas pagas em numerário (não rejeitadas). As faturas pagas por CGD são só o documento de um movimento do extrato: nunca as somes outra vez às saídas CGD.
 - Faturas "Por pagar" ficam fora dos totais até serem liquidadas. Faturas "Rejeitada" nunca contam.
-- Faturado (receita) = caixa diária (dinheiro + cv + mb + city_mb) + entradas no banco que contam como entrada, exceto os tipos "TPA / Multibanco" (é o dinheiro dos cartões da caixa a chegar ao banco) e "Depósito" (é numerário da caixa depositado). Para faturado, despesas e lucro usa a ferramenta resultados, que já aplica estas regras.
+- Faturado (receita) = caixa diária (dinheiro + cv + mb + city_mb) + entradas no banco que contam como entrada, exceto os tipos "TPA / Multibanco" (é o dinheiro dos cartões da caixa a chegar ao banco) e "Depósito" (é numerário da caixa depositado). Quando um mês tem faturado oficial (tabela faturado_oficial, copiado do InvoiceXpress), o faturado desse mês é esse total e a caixa e as entradas do banco desse mês ficam só para conferência. Para faturado, despesas e lucro usa a ferramenta resultados, que já aplica estas regras.
 - "Quanto fizemos em numerário" refere-se normalmente ao dinheiro recebido na caixa diária (coluna dinheiro de caixa_diaria). "Gastámos em numerário" refere-se às faturas com pagamento Numerário. Se a pergunta for ambígua, responde à leitura mais provável e diz qual escolheste.
 - POS VENDAS no extrato é o MB da caixa diária a chegar ao banco: não somar ao faturado.
 - Categorias habituais no extrato: GDL CUR = gás; TRF Lisboagás = reembolso de gás (não é receita); "Gastos do mês" = pagamento à contabilidade (inclui IRS e TSU mensais); PROC RECLAM = devoluções à Booking.
@@ -308,9 +308,9 @@ export async function resultados(supabase, input) {
   const range = (t, col, sel = '*', optional = false) =>
     lerTudo(() => supabase.from(t).select(sel).gte(col, de).lt(col, ate).order('id', { ascending: true }))
       .then(r => r.rows).catch(e => { if (optional) return []; throw e })
-  let closes, credits, bank, invoices, cats, props, encargos
+  let closes, credits, bank, invoices, cats, props, encargos, oficial
   try {
-    ;[closes, credits, bank, invoices, cats, props, encargos] = await Promise.all([
+    ;[closes, credits, bank, invoices, cats, props, encargos, oficial] = await Promise.all([
       range('cash_closes', 'data', 'id, data, dinheiro, cv, mb, city_mb'),
       range('bank_credits', 'data_mov', 'id, data_mov, valor, tipo, conta_como_entrada', true),
       range('bank_transactions', 'data_mov'),
@@ -318,12 +318,13 @@ export async function resultados(supabase, input) {
       supabase.from('categories').select('*').then(r => r.data || []),
       supabase.from('properties').select('*').then(r => r.data || []),
       supabase.from('encargos_pessoal').select('mes, tsu, irs').then(r => r.data || []),
+      supabase.from('faturado_oficial').select('mes, total, sem_iva, iva, taxa_turistica, origem').then(r => r.data || []),
     ])
   } catch (e) { return { erro: e.message } }
   const catsById = new Map(cats.map(c => [c.id, c]))
   const propsById = new Map(props.map(p => [p.id, p.nome]))
   const expenseRows = accountingRows(bank.map(t => bankToRow(t, catsById, propsById)), invoices.map(i => invoiceToRow(i, catsById, propsById)))
-  const data = { closes, credits, expenseRows, encargos }
+  const data = { closes, credits, expenseRows, encargos, oficial }
   if (mes) {
     const r = monthResult(`${ano}-${String(mes).padStart(2, '0')}`, data)
     return { ...r, nota: r.completo ? undefined : 'Mês incompleto: falta a caixa diária ou o extrato de saídas, o lucro não é fiável.' }

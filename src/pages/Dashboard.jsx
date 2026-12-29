@@ -19,7 +19,7 @@ export default function Dashboard() {
   const { filters, set } = useFilters()
   const nav = useNavigate()
   const monthOptions = useMonthOptions()
-  const { rows, closes, all, invoices, invoice_lines, cash_closes, cash_checks, bankRows, bank_credits } = fin
+  const { rows, closes, all, invoices, invoice_lines, cash_closes, cash_checks, bankRows, bank_credits, faturado_oficial } = fin
 
   const year = (filters.month || monthOptions.at(-1)?.value || String(new Date().getFullYear())).slice(0, 4)
   const t = totals(rows)
@@ -28,11 +28,11 @@ export default function Dashboard() {
   // Resultado do período (só o filtro de mês; imóvel e categoria não se aplicam ao faturado).
   const result = useMemo(() => {
     const months = filters.month ? [filters.month] : monthOptions.map(m => m.value)
-    const all12 = months.map(m => monthResult(m, { closes: cash_closes, credits: bank_credits, expenseRows: all }))
+    const all12 = months.map(m => monthResult(m, { closes: cash_closes, credits: bank_credits, expenseRows: all, oficial: faturado_oficial }))
     // Sem um mês escolhido, só os meses com caixa e extrato (os outros dariam um lucro falso).
     const list = filters.month ? all12 : all12.filter(m => m.completo)
     return { faturado: sum(list.map(m => m.faturado)), despesas: sum(list.map(m => m.despesas)), resultado: sum(list.map(m => m.resultado)), completo: list.length > 0 && list.every(m => m.completo), meses: list.length }
-  }, [filters.month, monthOptions, cash_closes, bank_credits, all])
+  }, [filters.month, monthOptions, cash_closes, bank_credits, all, faturado_oficial])
 
   const monthly = useMemo(() => {
     const months = monthsOfYear(year)
