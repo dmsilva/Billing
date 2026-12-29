@@ -315,6 +315,11 @@ export function preencher(h0) {
         return [d, Math.max(0, q.M - c.M) + Math.max(0, q.T - c.T) + Math.max(0, q.N - c.N) + (area === 'rececao' && !ehAlta(h, d) ? 0.5 : 0)]
       }))
       const fixa = new Set()
+      // Limpeza: quem pode abrir às 7h e ainda está disponível em cada dia (não pôr folga a duas no mesmo dia
+      // se isso deixar menos do que as precisas às 7h para os pequenos-almoços).
+      const abre = p => area === 'limpeza' && abreAs7(p) !== 'nao'
+      const abrDisp = Object.fromEntries(s.map(d => [d, gente.filter(p => abre(p) && (livres[p.nome].includes(d) || trabalha(cel(h, p.nome, d)))).length]))
+      const faltaAbrir = (p, d) => abre(p) && abrDisp[d] - 1 < L.abertura
       const ehFolga = (p, d) => folgaPlaneada.has(fk(p, d)) || ['folga', ...AUSENCIAS].includes(cel(h, p.nome, d)?.estado)
       // Dia a dia: o dia com mais gente a sobrar recebe uma folga de quem tem mais folgas por pôr face aos dias que lhe restam.
       for (;;) {
@@ -326,7 +331,7 @@ export function preencher(h0) {
           for (const p of cands) {
             const opcoes = livres[p.nome].filter(x => !folgaPlaneada.has(fk(p, x))).length
             const junto = ehFolga(p, maisDias(d, -1)) || ehFolga(p, maisDias(d, 1))
-            const v = sobra * 10 + (falta[p.nome] / opcoes) * 5 + (junto ? 2 : 0)
+            const v = sobra * 10 + (falta[p.nome] / opcoes) * 5 + (junto ? 2 : 0) - (faltaAbrir(p, d) ? 100 : 0)
             if (!melhor || v > melhor.v) melhor = { p, d, v }
           }
         }
@@ -334,6 +339,7 @@ export function preencher(h0) {
         folgaPlaneada.add(fk(melhor.p, melhor.d))
         falta[melhor.p.nome]--
         disp[melhor.d]--
+        if (abre(melhor.p)) abrDisp[melhor.d]--
       }
       // Acerto: mudar uma folga de um dia com pouca gente para um dia com gente a mais (ex.: domingo com 6).
       for (let volta = 0; volta < 200; volta++) {
@@ -344,6 +350,7 @@ export function preencher(h0) {
             for (const b of livres[p.nome]) {
               if (folgaPlaneada.has(fk(p, b))) continue
               const ganho = (disp[b] - precisa[b]) - (disp[a] - precisa[a])
+              if (faltaAbrir(p, b) && !(abre(p) && abrDisp[a] < L.abertura)) continue
               if (ganho >= 2 && (!mov || ganho > mov.ganho)) mov = { p, a, b, ganho }
             }
           }
@@ -351,6 +358,7 @@ export function preencher(h0) {
         if (!mov) break
         folgaPlaneada.delete(fk(mov.p, mov.a)); folgaPlaneada.add(fk(mov.p, mov.b))
         disp[mov.a]++; disp[mov.b]--
+        if (abre(mov.p)) { abrDisp[mov.a]++; abrDisp[mov.b]-- }
       }
       // Ninguém passa dos dias seguidos permitidos (conta com a semana anterior): se for preciso, uma folga
       // muda para dentro dessa janela, no dia com mais gente a sobrar.
@@ -369,10 +377,11 @@ export function preencher(h0) {
           }
           if (!excede) break
           const janela = livres[p.nome].filter(x => x <= excede && x >= maisDias(excede, -R.maxSeguidos) && !folgaPlaneada.has(fk(p, x)))
-          const w = janela.sort((x, y) => sobra(y) - sobra(x) || y.localeCompare(x))[0]
+          const w = janela.sort((x, y) => faltaAbrir(p, x) - faltaAbrir(p, y) || sobra(y) - sobra(x) || y.localeCompare(x))[0]
           folgaPlaneada.add(fk(p, w)); fixa.add(fk(p, w)); disp[w]--
+          if (abre(p)) abrDisp[w]--
           const tirar = livres[p.nome].filter(x => x > excede && folgaPlaneada.has(fk(p, x)) && !fixa.has(fk(p, x))).sort((x, y) => sobra(x) - sobra(y))[0]
-          if (tirar) { folgaPlaneada.delete(fk(p, tirar)); disp[tirar]++ }
+          if (tirar) { folgaPlaneada.delete(fk(p, tirar)); disp[tirar]++; if (abre(p)) abrDisp[tirar]++ }
         }
       }
     }

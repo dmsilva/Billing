@@ -127,7 +127,7 @@ describe('horário dos colaboradores', () => {
       expect(hoje.every(({ c }) => ['07:00', '08:00', '09:00'].includes(c.entrada)), d).toBe(true)
     }
     const abertura = avisos(p).filter(a => a.tipo === 'abertura' && a.data >= '2027-02-01')
-    expect(abertura.length).toBeLessThanOrEqual(4)
+    expect(abertura).toEqual([])
   })
 
   it('lê os pedidos escritos à mão', async () => {
