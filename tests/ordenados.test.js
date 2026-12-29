@@ -86,6 +86,29 @@ describe('ordenados para a contabilidade', () => {
     expect(ws.getCell('A7').fill?.fgColor?.argb).toBeUndefined()
   })
 
+  it('separa a baixa médica (vermelho com "baixa médica") das faltas e põe-na na coluna Bx. Médica', async () => {
+    const wbH = new ExcelJS.Workbook()
+    const ws = wbH.addWorksheet('Outubro 2026')
+    ws.getCell('B1').value = 'DIA'; ws.getCell('D1').value = 'Galia'
+    const dias = [28, 29, 30, ...Array.from({ length: 31 }, (_, i) => i + 1), 1]
+    dias.forEach((d, i) => { ws.getCell(i + 3, 3).value = d; ws.getCell(i + 3, 4).value = '7h00'; ws.getCell(i + 3, 5).value = '15h30' })
+    const linha = dia => dia + 5
+    for (const d of [13, 14, 15]) { ws.getCell(linha(d), 4).value = 'baixa medica'; ws.getCell(linha(d), 4).fill = fill('FFFF0000'); ws.getCell(linha(d), 5).value = null }
+    ws.getCell(linha(20), 4).value = 'Baixa Médica'; ws.getCell(linha(20), 5).value = null // escrito sem cor também conta
+    ws.getCell(linha(9), 4).fill = fill('FFFF0000') // vermelho sem texto = falta justificada
+    ws.getCell(linha(9), 4).value = null; ws.getCell(linha(9), 5).value = null
+    const b = await wbH.xlsx.writeBuffer()
+    const d = await lerOrdenados({ name: 'h.xlsx', arrayBuffer: async () => b }, await ordenados(), 2026, 10)
+    const galina = d.linhas[0]
+    expect(galina.baixas).toEqual([13, 14, 15, 20])
+    expect(galina.faltas).toEqual([9])
+    expect(qtd(corrigir(galina, 'baixas', '5'), 'baixas')).toBe(5)
+    const wb = new ExcelJS.Workbook()
+    await wb.xlsx.load(await gerarExcel(d))
+    expect(wb.worksheets[0].getCell('H5').value).toBe(4) // Bx. Médica
+    expect(wb.worksheets[0].getCell('H6').value).toBeNull()
+  })
+
   it('aceita correções à mão dos feriados, noites, férias e faltas', async () => {
     const d = await lerOrdenados(await horario(), await ordenados(), 2026, 10)
     let galina = d.linhas[0]

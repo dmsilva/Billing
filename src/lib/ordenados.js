@@ -2,7 +2,8 @@ import { parseMoney } from './money.js'
 
 // Preenche a folha "Ordenados para contabilidade" a partir do horário dos funcionários.
 // Horário: uma folha por mês ("Outubro 2026"), nomes na linha 1 (entrada/saída em duas colunas),
-// dia do mês na coluna a seguir a "DIA". Cores: azul = férias, vermelho = falta justificada,
+// dia do mês na coluna a seguir a "DIA". Cores: azul = férias, vermelho = falta (sempre justificada);
+// vermelho com "baixa médica" escrito = baixa médica (vai para a coluna Bx. Médica);
 // verde = folga. Noite = turno das 23h às 7h. Feriados = calendário português (com Santo António, Lisboa).
 
 export const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro']
@@ -97,7 +98,8 @@ export function lerHorario(wb, ano, mes) {
 
 // Conta feriados trabalhados, noites, férias e faltas de um horário já lido (do Excel ou do PDF).
 // grelha: { folha, dias: [{ dia, feriado }], funcionarios: [{ nome, celulas: [{ entrada, saida, texto, cor }] }] },
-// uma célula por dia, pela ordem da folha; cor 'azul' = férias, 'vermelho' = falta justificada.
+// uma célula por dia, pela ordem da folha; cor 'azul' = férias, 'vermelho' = falta justificada
+// (ou baixa médica, quando a célula diz "baixa").
 export function contarHorario(grelha, ano, mes) {
   const linhas = grelha.dias
   if (!linhas.length) throw new Error(`A folha "${grelha.folha}" não tem dias.`)
@@ -111,13 +113,14 @@ export function contarHorario(grelha, ano, mes) {
     folha: grelha.folha,
     mes,
     funcionarios: grelha.funcionarios.map(({ nome, celulas }) => {
-      const res = { nome, feriados: [], noites: 0, diurnos: [], ferias: [], faltas: [] }
+      const res = { nome, feriados: [], noites: 0, diurnos: [], ferias: [], faltas: [], baixas: [] }
       for (const { i, feriado: marcadoFeriado, data: d } of datas) {
         if (d.getUTCMonth() !== mes - 1 || d.getUTCFullYear() !== ano) continue
         const dia = d.getUTCDate()
         const c = celulas[i] || {}
         const txt = norm(c.texto)
         if (/\bferias\b/.test(txt) || c.cor === 'azul') { res.ferias.push(dia); continue }
+        if (/\bbaixa\b/.test(txt)) { res.baixas.push(dia); continue }
         if (txt.includes('falta') || c.cor === 'vermelho') { res.faltas.push(dia); continue }
         const hi = hora(c.entrada), hf = hora(c.saida)
         if (hi === null || txt.includes('feriado')) continue // folga, feriado gozado ou vazio
@@ -205,14 +208,14 @@ export function lerFolhaContabilidade(wb) {
 // Junta a folha da contabilidade ao horário do mês.
 export function montarOrdenados(folha, horario) {
   const linhas = folha.funcionarios.map(f => ({
-    ...f, feriados: [], noites: 0, diurnos: [], ferias: [], faltas: [], noHorario: false,
+    ...f, feriados: [], noites: 0, diurnos: [], ferias: [], faltas: [], baixas: [], noHorario: false,
     nocturno: nocturno(f.nome), nota: nocturno(f.nome) ? 'Recepcionista nocturno' : '',
   }))
   const semPar = []
   for (const h of horario.funcionarios) {
     const alvo = casarNome(h.nome, linhas)
-    if (!alvo) { if (h.feriados.length || h.noites || h.ferias.length || h.faltas.length) semPar.push(h); continue }
-    Object.assign(alvo, { feriados: h.feriados, noites: h.noites, diurnos: h.diurnos, ferias: h.ferias, faltas: h.faltas, noHorario: true, nomeHorario: h.nome })
+    if (!alvo) { if (h.feriados.length || h.noites || h.ferias.length || h.faltas.length || h.baixas?.length) semPar.push(h); continue }
+    Object.assign(alvo, { feriados: h.feriados, noites: h.noites, diurnos: h.diurnos, ferias: h.ferias, faltas: h.faltas, baixas: h.baixas || [], noHorario: true, nomeHorario: h.nome })
     if (alvo.nocturno) {
       alvo.noites = 0
       if (h.diurnos.length) alvo.nota = `Recepcionista nocturno. Horário diurno: ${h.diurnos.join(', ')}/${String(horario.mes).padStart(2, '0')} (${h.diurnos.length} ${h.diurnos.length === 1 ? 'dia' : 'dias'})`
@@ -247,7 +250,7 @@ export async function lerMesesDoFicheiro(ficheiro) {
 export const nomeMes = (ano, mes) => `${MESES[mes - 1][0].toUpperCase()}${MESES[mes - 1].slice(1)} ${ano}`
 
 // Números de uma linha: o que o Daniel corrigiu à mão (l.corrigido) ou, senão, o que veio do horário.
-export const CAMPOS_CORRIGIVEIS = ['feriados', 'noites', 'ferias', 'faltas']
+export const CAMPOS_CORRIGIVEIS = ['feriados', 'noites', 'ferias', 'faltas', 'baixas']
 export function qtdHorario(l, campo) {
   const v = l[campo]
   return Array.isArray(v) ? v.length : Number(v) || 0
@@ -275,7 +278,7 @@ export const COLUNAS = [
   { titulo: 'Ajud. Custo', codigo: 'ajudCusto', largura: 11, mm: 17, campo: l => (Number(l.ajudCusto) > 0 ? Number(l.ajudCusto) : null), euro: true },
   { titulo: 'Feriado', codigo: 'feriado', largura: 9, mm: 14, campo: l => qtd(l, 'feriados') || null },
   { titulo: 'Noites', codigo: 'noites', largura: 9, mm: 14, campo: l => qtd(l, 'noites') || null },
-  { titulo: 'Bx. Médica', codigo: 'bxMedica', largura: 11, mm: 17 },
+  { titulo: 'Bx. Médica', codigo: 'bxMedica', largura: 11, mm: 17, campo: l => qtd(l, 'baixas') || null },
   { titulo: 'Bx. Parentalid.', codigo: 'bxParentalidade', largura: 14, mm: 21 },
   { titulo: 'Bx. Seguro', codigo: 'bxSeguro', largura: 11, mm: 17 },
   { titulo: 'Férias', codigo: 'ferias', largura: 9, mm: 13, campo: l => qtd(l, 'ferias') || null },
@@ -412,6 +415,7 @@ export async function dadosDoFicheiro(bytes, anoMes, historico = []) {
       feriados: num(cel(r, 'Feriado')),
       noites: num(cel(r, 'Noites')),
       ferias: num(cel(r, 'Férias')),
+      baixas: num(cel(r, 'Bx. Médica')),
       faltas: h && mesmoNome(h.nome, nome) ? num(h.faltas) : 0,
       nota: String(cel(r, 'Notas') ?? ''),
       ...(h && mesmoNome(h.nome, nome) && h.corrigido ? { corrigidoAntes: h.corrigido } : {}),
