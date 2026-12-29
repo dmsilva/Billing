@@ -517,3 +517,8 @@ input.invalid{border-color:#c94a5a;background:#fff4f5}
 .hz-dia-feriado{color:#c25b00}.hz-dia-feriado::after{content:''}
 .hz-outros{margin-top:8px;font-size:13px}.hz-outros summary{cursor:pointer;color:var(--muted);font-weight:650}
 .hz-pedidos{margin-top:12px}.hz-verde{color:var(--good);font-weight:650}.hz-amarelo{color:var(--warn);font-weight:650}.hz-importar{cursor:pointer;margin-left:6px}
+.hz-escrever { margin-bottom: 14px; }
+.hz-escrever label { display: block; font-weight: 600; }
+.hz-escrever textarea { display: block; width: 100%; max-width: 720px; margin-top: 4px; font: inherit; padding: 8px; }
+.hz-lidos { margin-top: 8px; }
+.hz-nowrap { white-space: nowrap; }

@@ -23,14 +23,28 @@ export const HORARIOS_LIMPEZA = [['07:00', '15:30'], ['07:30', '16:00'], ['08:00
 export const REGRAS_BASE = {
   mesesAlta: [6, 7, 8, 9], // verão: 2 de manhã e 2 à tarde todos os dias
   rececao: { normal: { M: 1, T: 1, N: 1 }, alta: { M: 2, T: 2, N: 1 } }, // alta = verão, fins de semana e feriados
-  limpeza: { semana: 4, fds: 4 },
+  // abertura: quantas entram às 7h (pequenos-almoços); oitoSeMaisDe: só entra alguém às 8h com mais do que este número no dia.
+  limpeza: { semana: 4, fds: 4, abertura: 2, oitoSeMaisDe: 4 },
   descansoMin: 11,
   maxSeguidos: 6,
   diasSemGerencia: [3], // dias da semana (0 = domingo) em que a gerência não pode fazer o reforço das 8h (Daniel: quartas)
 }
 export const REFORCO = { entrada: '08:00', saida: '12:00' }
+// Horas de entrada da limpeza (Daniel, 29/12): a Galia entra sempre às 7h e tem folga à sexta; às 7h entra
+// mais uma (Anilta, Joelma ou Dakshina) para os pequenos-almoços; as outras às 9h; uma às 8h só com mais de 4 no dia.
+export const LIMPEZA_HORAS = { 7: { entrada: '07:00', saida: '15:30' }, 8: { entrada: '08:00', saida: '16:30' }, 9: { entrada: '09:00', saida: '17:30' } }
+export const LIMPEZA_INICIAL = {
+  galia: { abre: 'sempre', folgaFixa: [5] }, galina: { abre: 'sempre', folgaFixa: [5] },
+  anilta: { abre: 'pode' }, joelma: { abre: 'pode' }, dakshina: { abre: 'pode' },
+}
+const chaveNome = nome => norm(nome).split(' ')[0]
+// 'sempre' | 'pode' | 'nao' (o que está na equipa; senão, o que o Daniel disse para essa pessoa).
+export const abreAs7 = p => (p.area !== 'limpeza' ? 'nao' : p.abre ?? LIMPEZA_INICIAL[chaveNome(p.nome)]?.abre ?? 'nao')
+export const folgasFixas = p => p.folgaFixa ?? LIMPEZA_INICIAL[chaveNome(p.nome)]?.folgaFixa ?? []
+export const regrasLimpeza = h => ({ ...REGRAS_BASE.limpeza, ...(h.regras?.limpeza || {}) })
 
 const DIAS_ABREV = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb']
+export const DIAS_NOME = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado']
 const dataDe = d => new Date(`${d}T00:00:00Z`)
 const isoDe = d => d.toISOString().slice(0, 10)
 export const maisDias = (d, n) => isoDe(new Date(dataDe(d).getTime() + n * 86400000))
@@ -178,6 +192,13 @@ export function avisos(h) {
     if (temLimpeza) {
       const n = limpezaNoDia(h, d), q = precisaLimpeza(h, d)
       if (n < q) r.push({ grave: false, tipo: 'falta-gente', data: d, area: 'limpeza', texto: `Limpeza com ${n} ${n === 1 ? 'pessoa' : 'pessoas'} (mínimo ${q}).` })
+      const as7 = todos(h, 'limpeza').filter(p => trabalha(cel(h, p.nome, d)) && cel(h, p.nome, d).entrada <= '07:30').length
+      const L = regrasLimpeza(h)
+      if (as7 < L.abertura) r.push({ grave: false, tipo: 'abertura', data: d, area: 'limpeza', texto: `Limpeza: ${as7 ? `só ${as7}` : 'ninguém'} às 7h para os pequenos-almoços (são precisas ${L.abertura}).` })
+    }
+    for (const p of ativos(h, 'limpeza')) {
+      const c = cel(h, p.nome, d)
+      if (trabalha(c) && folgasFixas(p).includes(dataDe(d).getUTCDay())) r.push({ grave: false, tipo: 'folga-fixa', data: d, pessoa: p.nome, area: 'limpeza', texto: `${p.nome} trabalha neste dia (tem folga fixa à ${DIAS_NOME[dataDe(d).getUTCDay()]}).` })
     }
   }
   for (const p of ativos(h)) {
@@ -260,6 +281,13 @@ export function preencher(h0) {
   const semanaDe = {}
   for (const s of semanas(h)) for (const d of s) semanaDe[d] = s
   const pessoas = ativos(h)
+  const L = regrasLimpeza(h)
+  // Folgas fixas (ex.: Galia à sexta): nos dias vazios do mês ficam já de folga.
+  for (const p of pessoas) {
+    const fixas = folgasFixas(p)
+    if (!fixas.length) continue
+    for (const d of dias) if (d.slice(0, 7) === h.mes && !h.celulas[p.nome][d] && fixas.includes(dataDe(d).getUTCDay())) h.celulas[p.nome][d] = { estado: 'folga', fixo: false }
+  }
 
   const quota = {} // por pessoa e semana: dias de trabalho que ainda faltam
   const chave = (p, s) => `${p.nome}|${s[0]}`
@@ -378,6 +406,7 @@ export function preencher(h0) {
       else s -= 2 * noitesNoMes(p)
     }
     if (p.turnos?.length === 1) s += 4
+    if (p.area === 'limpeza' && abreAs7(p) !== 'nao' && abremNoDia(d) < L.abertura) s += abreAs7(p) === 'sempre' ? 8 : 6
     const pref = preferencias[`${p.nome}|${d}`]
     if (pref) s += pref === tipoTurno(c) ? 8 : -8
     if (ant?.estado === 'folga' && trabalha(ant2) && urgencia(p, d) < 1) s -= 2 // folgas juntas
@@ -390,6 +419,11 @@ export function preencher(h0) {
   }
   const preferencias = {}
   for (const ped of h.pedidos || []) if (['M', 'T', 'N'].includes(ped.tipo)) for (const d of datasEntre(ped.de, ped.ate || ped.de)) preferencias[`${ped.pessoa}|${d}`] = ped.tipo
+  // Quantas da limpeza entram (ou podem entrar) às 7h neste dia: as marcadas às 7h e as que abrem e foram postas pela app.
+  const abremNoDia = d => todos(h, 'limpeza').filter(p => {
+    const c = h.celulas[p.nome]?.[d]
+    return trabalha(c) && (c.fixo === false ? abreAs7(p) !== 'nao' : c.entrada <= '07:30')
+  }).length
   const noitesNoMes = p => Object.entries(h.celulas[p.nome]).filter(([d, c]) => d.slice(0, 7) === h.mes && tipoTurno(c) === 'N').length
   const marcar = (p, d, t) => {
     h.celulas[p.nome][d] = { estado: 'trabalho', entrada: t.entrada, saida: t.saida, fixo: false }
@@ -455,7 +489,34 @@ export function preencher(h0) {
       }
     }
   }
+  horasLimpeza(h, dias.filter(d => d.slice(0, 7) === h.mes))
   return h
+}
+
+// Horas de entrada da limpeza nos dias que a app preencheu (o que está marcado à mão não muda):
+// quem entra sempre às 7h, depois as que podem abrir até haver as precisas às 7h (a que abriu menos vezes
+// no mês primeiro); com mais do que o mínimo no dia, uma entra às 8h; as outras às 9h.
+function horasLimpeza(h, dias) {
+  const L = regrasLimpeza(h)
+  const gente = todos(h, 'limpeza')
+  const vezes7 = {}
+  for (const d of dias) {
+    const hoje = gente.filter(p => trabalha(h.celulas[p.nome]?.[d]))
+    const auto = hoje.filter(p => h.celulas[p.nome][d].fixo === false)
+    const fixas = hoje.filter(p => h.celulas[p.nome][d].fixo !== false)
+    const pos = (p, k) => { h.celulas[p.nome][d] = { ...h.celulas[p.nome][d], ...LIMPEZA_HORAS[k] }; if (k === 7) vezes7[p.nome] = (vezes7[p.nome] || 0) + 1 }
+    let as7 = fixas.filter(p => h.celulas[p.nome][d].entrada <= '07:30').length
+    let as8 = fixas.filter(p => h.celulas[p.nome][d].entrada === '08:00').length
+    const resto = []
+    for (const p of auto) if (abreAs7(p) === 'sempre') { pos(p, 7); as7++ } else resto.push(p)
+    const podem = resto.filter(p => abreAs7(p) === 'pode').sort((a, b) => (vezes7[a.nome] || 0) - (vezes7[b.nome] || 0) || a.nome.localeCompare(b.nome))
+    for (const p of podem) { if (as7 >= L.abertura) break; pos(p, 7); as7++; resto.splice(resto.indexOf(p), 1) }
+    // Às 8h: de preferência quem costuma entrar às 8h e não abre.
+    resto.sort((a, b) => (abreAs7(a) !== 'nao') - (abreAs7(b) !== 'nao') || (b.habitual?.entrada === '08:00') - (a.habitual?.entrada === '08:00') || a.nome.localeCompare(b.nome))
+    for (const p of resto) {
+      if (hoje.length > L.oitoSeMaisDe && as8 === 0) { pos(p, 8); as8++ } else pos(p, 9)
+    }
+  }
 }
 
 // Resumo por pessoa no mês: dias de trabalho, folgas, noites, férias.
