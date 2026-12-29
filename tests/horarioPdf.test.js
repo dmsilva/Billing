@@ -33,6 +33,8 @@ describe('horário em PDF', () => {
     expect(celulaDoTurno('23:00-07:00')).toMatchObject({ entrada: '23:00', saida: '07:00' })
     expect(celulaDoTurno('7h00 - 15h30')).toMatchObject({ entrada: '7h00', saida: '15h30' })
     expect(celulaDoTurno('Férias').texto).toBe('ferias')
+    expect(celulaDoTurno('BAIXA').texto).toBe('baixa medica')
+    expect(celulaDoTurno('Baixa médica').texto).toBe('baixa medica')
     expect(celulaDoTurno('FOLGA')).toMatchObject({ entrada: null, texto: '' })
     expect(celulaDoTurno(undefined)).toMatchObject({ entrada: null, texto: '' })
   })
@@ -58,6 +60,15 @@ describe('horário em PDF', () => {
     expect(galina).toMatchObject({ ferias: [1, 2], faltas: [9], noHorario: true })
     expect(fabio.noites).toBe(0) // recepcionista nocturno
     expect(fabio.nota).toContain('Horário diurno: 20, 27/10')
+  })
+
+  it('a baixa médica conta à parte das faltas', () => {
+    const l = lida()
+    l.funcionarios[0].turnos[linha(13)] = 'BAIXA'
+    l.funcionarios[0].turnos[linha(14)] = 'BAIXA'
+    const [galia] = contarHorario(grelhaDoPdf(l).grelha, 2026, 10).funcionarios
+    expect(galia.baixas).toEqual([13, 14])
+    expect(galia.faltas).toEqual([9])
   })
 
   it('conta o feriado escrito ao lado do dia para quem trabalhou', () => {

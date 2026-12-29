@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Empty, Modal, Panel, useToast } from '../components/ui'
 import { COLUNAS, corrigir, dadosDoFicheiro, gerarExcel, gerarPdf, juntarAjudasCusto, lerMesesDoFicheiro, lerOrdenados, nomeMes, qtd, qtdHorario } from '../lib/ordenados'
-import { calcularMapa, lerGuardado, mesmaPessoa } from '../lib/mapaKms'
+import { avisoMapa, calcularMapa, lerGuardado, mesmaPessoa } from '../lib/mapaKms'
 import { useData } from '../data/DataProvider'
 import { dataHora, deBase64, descarregar, paraBase64, XLSX_TYPE } from '../lib/ficheiros'
 import { supabase } from '../supabase'
@@ -15,7 +15,7 @@ function guardarEnvio(dados, base, excel, pdf) {
   return supabase.from(HISTORICO).insert({
     mes: `${dados.ano}-${String(dados.mes).padStart(2, '0')}`,
     nome_ficheiro: base,
-    linhas: dados.linhas.map(l => ({ codigo: l.codigo, nome: l.nome, feriados: qtd(l, 'feriados'), noites: qtd(l, 'noites'), ferias: qtd(l, 'ferias'), faltas: qtd(l, 'faltas'), ...(l.ajudCusto ? { ajudCusto: l.ajudCusto } : {}), nota: l.nota, ...(l.corrigido && Object.keys(l.corrigido).length ? { corrigido: l.corrigido } : {}) })),
+    linhas: dados.linhas.map(l => ({ codigo: l.codigo, nome: l.nome, feriados: qtd(l, 'feriados'), noites: qtd(l, 'noites'), ferias: qtd(l, 'ferias'), faltas: qtd(l, 'faltas'), baixas: qtd(l, 'baixas'), ...(l.ajudCusto ? { ajudCusto: l.ajudCusto } : {}), nota: l.nota, ...(l.corrigido && Object.keys(l.corrigido).length ? { corrigido: l.corrigido } : {}) })),
     excel_base64: paraBase64(excel),
     pdf_base64: paraBase64(pdf),
   }).select('id').single()
@@ -102,7 +102,9 @@ export default function Ordenados() {
     const [a, mm] = anoMes.split('-').map(Number)
     const { mapa } = calcularMapa({ invoices, ano: a, mes: mm, guardado: lerGuardado() })
     setDados(d => (d ? { ...d, linhas: juntarAjudasCusto(d.linhas, mapa.recibos, mesmaPessoa) } : d))
+    setAvisoKms(avisoMapa(mapa))
   }, [anoMes, invoices])
+  const [avisoKms, setAvisoKms] = useState('')
   const setAjuda = (i, texto) => setDados(d => ({ ...d, linhas: d.linhas.map((l, k) => {
     if (k !== i) return l
     if (String(texto).trim() === '') return { ...l, ajudCusto: l.ajudCustoDoMapa ?? null, ajudCustoMao: false }
@@ -146,7 +148,7 @@ export default function Ordenados() {
         </div>
       </Panel>
       {dados && (
-        <Panel title={`Ordenados de ${nomeMes(dados.ano, dados.mes)}`} hint={`Folha “${dados.folhaHorario}” do horário. Cada noite conta no dia em que começa. Podes corrigir os feriados, noites, férias e faltas: o número fica a amarelo e ↺ volta ao do horário. As faltas justificadas (vermelho) só aparecem aqui; se quiseres que vão para a contabilidade, escreve-as nas notas.`}
+        <Panel title={`Ordenados de ${nomeMes(dados.ano, dados.mes)}`} hint={`Folha “${dados.folhaHorario}” do horário. Cada noite conta no dia em que começa. Podes corrigir os feriados, noites, férias e faltas: o número fica a amarelo e ↺ volta ao do horário. Azul = férias; vermelho com "baixa médica" = Bx. Médica (vai no ficheiro); vermelho sem isso = falta justificada, que fica escrita nas notas (podes mudá-las).`}
           actions={<>
             <button className="primary" disabled={busy} onClick={() => baixar('xlsx')}>Descarregar Excel</button>
             <button className="secondary" disabled={busy} onClick={() => baixar('pdf')}>Descarregar PDF</button>
@@ -158,8 +160,9 @@ export default function Ordenados() {
           )}
           {horario && ePdf(horario) && <div className="notice">Horário lido automaticamente do PDF: confere os números antes de enviar à contabilidade.</div>}
           {guardado && <div className="notice ok">Guardado no histórico.</div>}
+          {avisoKms && <div className="notice warn">{avisoKms}</div>}
           <div className="tablewrap"><table className="mini-table">
-            <thead><tr><th>Código</th><th>Nome</th><th className="money">Feriados</th><th className="money">Noites</th><th className="money">Férias</th><th>Faltas justificadas</th><th className="money" title="Kms do mapa de kms (Patrícia e Joel)">Ajud. custo (kms)</th><th>Notas</th></tr></thead>
+            <thead><tr><th>Código</th><th>Nome</th><th className="money">Feriados</th><th className="money">Noites</th><th className="money">Férias</th><th className="money" title="Células a vermelho com baixa médica escrita: vão para a coluna Bx. Médica">Baixa médica</th><th title="Células a vermelho (sempre justificadas)">Faltas justificadas</th><th className="money" title="Kms do mapa de kms (Patrícia e Joel)">Ajud. custo (kms)</th><th>Notas</th></tr></thead>
             <tbody>{dados.linhas.length ? dados.linhas.map((l, i) => (
               <tr key={`${l.codigo}-${l.nome}`} className={l.noHorario ? '' : 'row-muted'}>
                 <td>{l.codigo ?? ''}</td>
@@ -167,6 +170,7 @@ export default function Ordenados() {
                 <td className="money"><Corrigivel linha={l} campo="feriados" rotulo="Feriados" onChange={v => setNumero(i, 'feriados', v)} /></td>
                 <td className="money"><Corrigivel linha={l} campo="noites" rotulo="Noites" onChange={v => setNumero(i, 'noites', v)} /></td>
                 <td className="money"><Corrigivel linha={l} campo="ferias" rotulo="Férias" onChange={v => setNumero(i, 'ferias', v)} /></td>
+                <td className="money"><Corrigivel linha={l} campo="baixas" rotulo="Baixa médica" onChange={v => setNumero(i, 'baixas', v)} /></td>
                 <td><Corrigivel linha={l} campo="faltas" rotulo="Faltas justificadas" onChange={v => setNumero(i, 'faltas', v)} />{l.faltas.length > 0 && l.corrigido?.faltas === undefined && <span className="muted small"> dia {resumoDias(l.faltas)}</span>}</td>
                 <td className="money">
                   {(l.ajudCustoDoMapa !== undefined || l.ajudCustoMao) ? (
@@ -180,7 +184,7 @@ export default function Ordenados() {
                 </td>
                 <td><input value={l.nota} onChange={e => setNota(i, e.target.value)} placeholder="Sem notas" aria-label={`Notas de ${l.nome}`} style={{ width: '100%', minWidth: 220 }} /></td>
               </tr>
-            )) : <Empty colSpan={8}>A folha da contabilidade não tem funcionários.</Empty>}</tbody>
+            )) : <Empty colSpan={9}>A folha da contabilidade não tem funcionários.</Empty>}</tbody>
           </table></div>
         </Panel>
       )}
@@ -266,9 +270,9 @@ function Historico() {
 // Janela "Ver": mostra o envio tal como está no ficheiro e deixa corrigir antes de descarregar.
 // Com alterações, os ficheiros são gerados de novo e ficam no histórico como um envio novo (o original não muda).
 const EDITAVEIS = {
-  vencimento: 'euro', admissao: 'texto', ajudCusto: 'euro', feriados: 'inteiro', noites: 'inteiro', ferias: 'inteiro', nota: 'texto',
+  vencimento: 'euro', admissao: 'texto', ajudCusto: 'euro', feriados: 'inteiro', noites: 'inteiro', ferias: 'inteiro', baixas: 'inteiro', nota: 'texto',
 }
-const CAMPO_DA_COLUNA = { 'Venc.': 'vencimento', Data: 'admissao', 'Ajud. Custo': 'ajudCusto', Feriado: 'feriados', Noites: 'noites', 'Férias': 'ferias', Notas: 'nota' }
+const CAMPO_DA_COLUNA = { 'Venc.': 'vencimento', Data: 'admissao', 'Ajud. Custo': 'ajudCusto', Feriado: 'feriados', Noites: 'noites', 'Bx. Médica': 'baixas', 'Férias': 'ferias', Notas: 'nota' }
 const amarelo = { background: '#fff6d6', borderColor: '#f0d995', fontWeight: 700 }
 
 function VerEnvio({ envio, dados: inicial, onClose, onBaixar }) {
@@ -280,10 +284,12 @@ function VerEnvio({ envio, dados: inicial, onClose, onBaixar }) {
   // Ajudas de custo em falta (Patrícia e Joel) vêm do mapa de kms do mês, como na página principal.
   const { invoices } = useData()
   const [doMapa, setDoMapa] = useState([])
+  const [avisoKms, setAvisoKms] = useState('')
   useEffect(() => {
     setGuardado(false)
     if (!inicial) { setDados(inicial); setMudou(false); setDoMapa([]); return }
     const { mapa } = calcularMapa({ invoices, ano: inicial.ano, mes: inicial.mes, guardado: lerGuardado() })
+    setAvisoKms(avisoMapa(mapa))
     const preenchidas = []
     const linhas = juntarAjudasCusto(inicial.linhas.map(l => (Number(l.ajudCusto) > 0 ? { ...l, ajudCustoMao: true } : l)), mapa.recibos, mesmaPessoa)
       .map((l, i) => {
@@ -312,7 +318,7 @@ function VerEnvio({ envio, dados: inicial, onClose, onBaixar }) {
       // O que foi mudado aqui fica marcado como corrigido à mão no histórico.
       const final = { ...dados, linhas: dados.linhas.map(l => {
         const corrigido = { ...(l.corrigidoAntes || {}) }
-        for (const c of ['feriados', 'noites', 'ferias']) if (l.editado?.[c]) corrigido[c] = l[c]
+        for (const c of ['feriados', 'noites', 'ferias', 'baixas']) if (l.editado?.[c]) corrigido[c] = l[c]
         return { ...l, corrigido }
       }) }
       const base = envio.nome_ficheiro
@@ -349,6 +355,7 @@ function VerEnvio({ envio, dados: inicial, onClose, onBaixar }) {
           {dados.empresa && <div style={{ fontWeight: 700 }}>{dados.empresa}</div>}
           <div className="notice">Podes mudar os valores diretamente na tabela. Os números a amarelo foram corrigidos à mão.{mudou ? ' Ao descarregar, a versão corrigida fica guardada no histórico como um envio novo; o original não muda.' : ''}</div>
           {doMapa.length > 0 && <div className="notice ok">Ajudas de custo preenchidas a partir do mapa de kms de {mes}: {doMapa.join(', ')}. Confere antes de descarregar.</div>}
+          {avisoKms && <div className="notice warn">{avisoKms}</div>}
           {guardado && <div className="notice ok">Versão corrigida guardada no histórico.</div>}
           <div className="tablewrap"><table className="mini-table">
             <thead>

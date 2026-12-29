@@ -22,6 +22,9 @@ export const CONFIG_PADRAO = {
   // Fim de um período diferente do normal: { 'AAAA-MM': 'AAAA-MM-DD' }; o mês seguinte começa no dia a seguir.
   // Ex.: { "2027-03": "2027-03-24" } faz março acabar a 24 e abril começar a 25. Ajustável na página.
   fimPeriodos: {},
+  // Dias do ano sem viagens ('MM-DD'). Daniel, 2026-12-29: ninguém vai trabalhar no dia de Natal.
+  // Não entram no sorteio (nem Ponte de Sor nem Chalet); ver SEM_VIAGEM_DEPOIS para dezembro de 2026.
+  diasSemViagem: ['12-25'],
   pessoas: [
     { nome: 'Patricia Jesus Pereira', viatura: 'AG-44-IG' },
     { nome: 'Joel Matias Santos Mendes', viatura: 'AR-65-LL' },
@@ -34,6 +37,7 @@ export const CONFIG_PADRAO = {
   // `procura` = palavra que aparece no fornecedor da fatura. Kms = ida e volta desde Lisboa.
   lojas: [
     { chave: 'makro', procura: 'makro', local: 'Makro', cidade: 'Lisboa', kms: 20, tempos: ['1 hora', '1,5 horas', '2 horas'], objetivo: 'Compras' },
+    { chave: 'ikea-alfragide', procura: 'ikea alfragide', local: 'IKEA', cidade: 'Alfragide', kms: 18, tempos: ['1 hora', '1,5 horas', '2 horas'], objetivo: 'Compras' },
     { chave: 'ikea', procura: 'ikea', local: 'IKEA', cidade: 'Loures', kms: 28, tempos: ['1 hora', '1,5 horas', '2 horas'], objetivo: 'Compras' },
     { chave: 'lidl', procura: 'lidl', local: 'Lidl', cidade: 'Lisboa', kms: 10, tempos: ['1 hora'], objetivo: 'Compras' },
     { chave: 'leroy', procura: 'leroy', local: 'Leroy Merlin', cidade: 'Telheiras', kms: 10, tempos: ['1 hora', '1,5 horas'], objetivo: 'Compras' },
@@ -46,6 +50,8 @@ export function juntarConfig(guardada) {
   const destinos = Object.fromEntries(Object.entries(CONFIG_PADRAO.destinos).map(([k, d]) => [k, { ...d, ...(g.destinos?.[k] || {}) }]))
   const pessoas = CONFIG_PADRAO.pessoas.map((p, i) => ({ ...p, ...(g.pessoas?.[i] || {}) }))
   let lojas = Array.isArray(g.lojas) ? g.lojas : CONFIG_PADRAO.lojas.map(l => ({ ...l }))
+  // Lojas novas da configuração padrão entram também em quem já tinha as lojas guardadas.
+  if (Array.isArray(g.lojas)) for (const l of CONFIG_PADRAO.lojas) if (!lojas.some(x => x.chave === l.chave)) lojas = [...lojas, { ...l }]
   // Configuração antiga: a Makro estava em destinos.makro.
   if (!Array.isArray(g.lojas) && g.destinos?.makro) lojas = lojas.map(l => (l.chave === 'makro' ? { ...l, ...g.destinos.makro } : l))
   lojas = lojas.map(l => ({ tempos: ['1 hora'], objetivo: 'Compras', ...l }))
@@ -152,6 +158,15 @@ export function idasNoPeriodo(faturas, p, lojas = CONFIG_PADRAO.lojas) {
 // Idas à Makro já conhecidas (lista de faturas da app da Makro enviada pelo Daniel em 2026-11-24; 25/11 dito por ele).
 export const MAKRO_CONHECIDAS = ['2026-10-23', '2026-10-27', '2026-11-03', '2026-11-09', '2026-11-13', '2026-11-20', '2026-11-25']
 
+// Outras idas já conhecidas, tiradas do extrato da CGD (dezembro de 2026: o sistema da Makro estava em baixo,
+// Daniel enviou o extrato em 2026-12-29). IKEA pela data-valor. { chave da loja: [datas] }
+export const IDAS_CONHECIDAS = {
+  makro: ['2026-12-01', '2026-12-04', '2026-12-10', '2026-12-15', '2026-12-23'],
+  lidl: ['2026-11-30', '2026-12-07', '2026-12-11', '2026-12-17'],
+  'ikea-alfragide': ['2026-12-17'],
+  leroy: ['2026-12-01'],
+}
+
 // Leitura automática de um print da lista de faturas da Makro (função ler-makro).
 export const MAKRO_SCHEMA = {
   type: 'object',
@@ -210,11 +225,20 @@ function linha(destino, rnd) {
 
 // Gera o mapa do mês (período de `periodoDoMes`). `idas` = { data ou dia do mês: [chaves das lojas] };
 // `makro` = datas (ou dias do mês) com Makro (atalho).
+const SEM_VIAGEM_DEPOIS = ['2026-12']
+// Viagens confirmadas pelo Daniel que entram no mapa sorteado sem mudar os outros dias.
+// 2026-12-29: o Joel foi a Ponte de Sor a 13/12 (não a 25/12).
+export const VIAGENS_CONFIRMADAS = { '2026-12': [{ data: '2026-12-13', pessoa: 1, destino: 'ponteSor' }] }
+
 export function gerarMapa({ ano, mes, idas = {}, makro = [], config = CONFIG_PADRAO, variante = 0 }) {
   const cfg = juntarConfig(config)
   const rnd = sorteio(`mapa-kms-${ano}-${mes}-${variante}`)
   const periodo = periodoDoMes(ano, mes, cfg.diaInicio, cfg.fimPeriodos)
-  const semanas = semanasDoPeriodo(periodo)
+  const sem = new Set(Array.isArray(cfg.diasSemViagem) ? cfg.diasSemViagem : [])
+  const semViagem = d => sem.has(d.slice(5, 10))
+  // Dezembro de 2026 já foi entregue antes desta regra: aí o dia sai depois do sorteio, para os outros dias ficarem iguais.
+  const depois = SEM_VIAGEM_DEPOIS.includes(`${ano}-${pad(mes)}`)
+  const semanas = semanasDoPeriodo(periodo).map(s => (depois ? s : s.filter(d => !semViagem(d)))).filter(s => s.length)
   const uteis = semanas.flat()
   const chave = k => (/^\d{1,2}$/.test(String(k)) ? isoDia(ano, mes, Number(k)) : String(k))
   const todas = juntarIdas(idas, idasDeDias(makro, 'makro'))
@@ -261,7 +285,52 @@ export function gerarMapa({ ano, mes, idas = {}, makro = [], config = CONFIG_PAD
     }
     return { data, dia: Number(data.slice(8, 10)), rotulo: rotuloDia(data), pessoa: dono.get(data), linhas }
   })
-  return montar({ ano, mes, cfg, periodo, registos: equilibrar(registos, cfg, rnd), variante })
+  let finais = equilibrar(registos, cfg, rnd).filter(r => !semViagem(r.data))
+  for (const v of VIAGENS_CONFIRMADAS[`${ano}-${pad(mes)}`] || []) {
+    const destino = cfg.destinos[v.destino]
+    if (!destino || v.data < periodo.inicio || v.data > periodo.fim) continue
+    const antes = finais.find(r => r.data === v.data)
+    const lojas = antes ? antes.linhas.filter(l => l.objetivo === 'Compras') : []
+    const nova = { data: v.data, dia: Number(v.data.slice(8, 10)), rotulo: rotuloDia(v.data), pessoa: v.pessoa, linhas: [...lojas, linha(destino, sorteio(`mapa-kms-tempo-${v.data}-${v.destino}`))] }
+    finais = [...finais.filter(r => r.data !== v.data), nova].sort((a, b) => a.data.localeCompare(b.data))
+  }
+  return montar({ ano, mes, cfg, periodo, registos: finais, variante })
+}
+
+// Modo "marcar os dias": cada dia diz quem viajou (0, 1 ou ninguém) e para onde (chalet, ponteSor ou só lojas).
+// As idas às lojas desse dia vão para a mesma pessoa (nunca os dois no mesmo dia). Nada é sorteado nem equilibrado:
+// os totais são o que estiver marcado. Dias com idas às lojas ainda sem pessoa ficam em `porMarcar`.
+export function mapaMarcado({ ano, mes, idas = {}, config = CONFIG_PADRAO, marcas = {} }) {
+  const cfg = juntarConfig(config)
+  const periodo = periodoDoMes(ano, mes, cfg.diaInicio, cfg.fimPeriodos)
+  const lojaPor = new Map(cfg.lojas.map(l => [l.chave, l]))
+  const registos = [], porMarcar = []
+  for (const data of periodo.datas) {
+    const m = marcas?.[data] || {}
+    const lojas = (idas[data] || []).filter(k => lojaPor.has(k))
+    const destino = cfg.destinos[m.destino]
+    if (!lojas.length && !destino) continue
+    if (m.pessoa !== 0 && m.pessoa !== 1) { porMarcar.push(data); continue }
+    // Tempo de permanência: o mesmo para o mesmo dia e sítio, mude o que mudar nos outros dias.
+    const linhaDe = (d, k) => linha(d, sorteio(`mapa-kms-tempo-${data}-${k}`))
+    const linhas = [...lojas.map(k => linhaDe(lojaPor.get(k), k)), ...(destino ? [linhaDe(destino, m.destino)] : [])]
+    registos.push({ data, dia: Number(data.slice(8, 10)), rotulo: rotuloDia(data), pessoa: m.pessoa, linhas })
+  }
+  const porConfirmar = periodo.datas.filter(d => marcas?.[d]?.proposta && (marcas[d].pessoa === 0 || marcas[d].pessoa === 1))
+  return { ...montar({ ano, mes, cfg, periodo, registos }), marcado: true, porMarcar, porConfirmar }
+}
+
+// Meses que abrem já em "marcar os dias" (dezembro de 2026: Daniel corrige os dias à mão, 2026-12-29).
+export const MODO_PADRAO = { '2026-12': 'marcar' }
+
+// Marcações tiradas de um mapa sorteado, todas por confirmar.
+export function marcasDaProposta(mapa) {
+  const marcas = {}
+  for (const r of mapa.registos) {
+    const destino = r.linhas.some(l => l.local === mapa.cfg.destinos.ponteSor.local) ? 'ponteSor' : r.linhas.some(l => l.local === mapa.cfg.destinos.chalet.local) ? 'chalet' : null
+    marcas[r.data] = { pessoa: r.pessoa, destino, proposta: true }
+  }
+  return marcas
 }
 
 const kmsDia = r => r.linhas.reduce((s, l) => s + (Number(l.kms) || 0), 0)
@@ -501,6 +570,7 @@ export function calcularMapa({ invoices, ano, mes, guardado = {} }) {
   const automaticas = juntarIdas(
     idasNoPeriodo(invoices, periodo, cfg.lojas),
     idasDeDias(datasNoPeriodo(MAKRO_CONHECIDAS, periodo), 'makro'),
+    ...Object.entries(IDAS_CONHECIDAS).map(([loja, datas]) => idasDeDias(datasNoPeriodo(datas, periodo), loja)),
     idasDeDias(datasNoPeriodo(guardado.makroDatas, periodo), 'makro'),
   )
   // Idas juntadas/tiradas à mão.
@@ -508,9 +578,22 @@ export function calcularMapa({ invoices, ano, mes, guardado = {} }) {
   const tirar = [...(doMes.idasTirar || []), ...(doMes.makroTirar || []).map(d => `${d}:makro`)].map(t => { const [d, k] = t.split(':'); return `${data(d)}:${k}` })
   const idas = juntarIdas(automaticas, ...extra.map(x => ({ [x.data]: [x.loja] })))
   for (const t of tirar) { const [d, k] = t.split(':'); if (idas[d]) idas[d] = idas[d].filter(x => x !== k) }
+  const modo = doMes.modo || MODO_PADRAO[`${ano}-${pad(mes)}`] || 'sorteio'
   const base = gerarMapa({ ano, mes, idas, config: cfg, variante: doMes.variante || 0 })
-  const mapa = (doMes.trocas || []).reduce((r, d) => trocarPessoa(r, d), base)
-  return { cfg, doMes, periodo, automaticas, idas, mapa }
+  const sorteado = (doMes.trocas || []).reduce((r, d) => trocarPessoa(r, d), base)
+  if (modo === 'marcar') {
+    // Sem marcações guardadas, começa pela proposta do sorteio (cada dia fica "por confirmar").
+    const marcas = doMes.marcas || marcasDaProposta(sorteado)
+    return { cfg, doMes, periodo, automaticas, idas, modo, marcas, mapa: mapaMarcado({ ano, mes, idas, config: cfg, marcas }) }
+  }
+  return { cfg, doMes, periodo, automaticas, idas, modo, mapa: sorteado }
+}
+
+// Aviso para quem usa os totais do mapa (Ordenados): dias ainda por confirmar ou sem pessoa.
+export function avisoMapa(mapa) {
+  const c = mapa?.porConfirmar?.length || 0, f = mapa?.porMarcar?.length || 0
+  if (!c && !f) return ''
+  return `O mapa de kms deste mês ainda tem ${[c && `${c} dias por confirmar`, f && `${f} dias com lojas sem pessoa`].filter(Boolean).join(' e ')}: as ajudas de custo podem mudar. Corrige em Ordenados → Mapa de kms.`
 }
 
 // A pessoa do mapa corresponde a um nome da folha de ordenados? (primeiro e último nome iguais;
