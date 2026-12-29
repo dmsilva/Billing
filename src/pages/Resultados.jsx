@@ -15,14 +15,14 @@ const tone = v => (v < 0 ? 'negative' : 'positive')
 
 // Resultados: quanto faturámos, quanto gastámos e o que sobra, mês a mês e no ano.
 export default function Resultados() {
-  const { all, cash_closes, bank_credits, encargos_pessoal, encargosReady } = useFinance()
+  const { all, cash_closes, bank_credits, encargos_pessoal, encargosReady, faturado_oficial, faturadoOficialReady } = useFinance()
   const { filters } = useFilters()
   const monthOptions = useMonthOptions()
   const years = useMemo(() => [...new Set(monthOptions.map(m => m.value.slice(0, 4)))].sort(), [monthOptions])
   const [year, setYear] = useState((filters.month || monthOptions.at(-1)?.value || String(new Date().getFullYear())).slice(0, 4))
   const [open, setOpen] = useState(null)
   const [bonusText, setBonusText] = useState('')
-  const y = useMemo(() => yearResults(year, { closes: cash_closes, credits: bank_credits, expenseRows: all, encargos: encargos_pessoal }), [year, cash_closes, bank_credits, all, encargos_pessoal])
+  const y = useMemo(() => yearResults(year, { closes: cash_closes, credits: bank_credits, expenseRows: all, encargos: encargos_pessoal, oficial: faturado_oficial }), [year, cash_closes, bank_credits, all, encargos_pessoal, faturado_oficial])
   const chart = y.months.map(m => ({ ...m, label: monthShort(m.month) }))
   const bonus = parseMoney(bonusText) || 0
   const depoisBonus = sum([y.resultado, -bonus])
@@ -43,7 +43,7 @@ export default function Resultados() {
       </div>
 
       <div className="dash-kpis">
-        <Kpi color="green" icon="↗" label={`Faturado em ${year}`} value={euro(y.faturado)} note="Caixa diária + entradas no banco" />
+        <Kpi color="green" icon="↗" label={`Faturado em ${year}`} value={euro(y.faturado)} note={y.comDados.some(m => m.oficial) ? `Caixa + banco; InvoiceXpress em ${y.comDados.filter(m => m.oficial).map(m => monthShort(m.month)).join(', ')}` : 'Caixa diária + entradas no banco'} />
         <Kpi color="orange" icon="↘" label={`Despesas em ${year}`} value={euro(y.despesas)} note="Saídas CGD + pagamentos em numerário" />
         <Kpi color={y.resultado < 0 ? 'red' : 'blue'} icon="=" label={y.resultado < 0 ? 'Prejuízo do ano' : 'Lucro do ano'} value={euro(y.resultado)} note={y.faturado ? `Margem de ${Math.round((y.resultado / y.faturado) * 100)}%` : 'Sem faturado registado'} />
         <Kpi color="purple" icon="!" label="Meses com prejuízo" value={`${y.mesesComPrejuizo.length} de ${y.completos.length}`} note={y.mesesComPrejuizo.map(monthShort).join(', ') || 'Nenhum'} />
@@ -88,6 +88,8 @@ export default function Resultados() {
         <div className="hint">Clica num mês para ver o detalhe.</div>
       </Panel>
 
+      <OficialPanel months={y.months.filter(m => m.faturado || m.despesas || m.oficial)} ready={faturadoOficialReady} />
+
       <EncargosPanel months={y.comDados} ready={encargosReady} />
 
       <div className="twocol">
@@ -110,6 +112,7 @@ export default function Resultados() {
         <Panel title="Como é calculado">
           <ul className="calc-list">
             <li><strong>Faturado</strong> = tudo o que a receção registou na caixa diária (dinheiro, CV, MB, City MB) + entradas no banco que não passam pela caixa (Expedia, Booking, Airbnb, Stripe, transferências de hóspedes).</li>
+            <li>Num mês com <strong>faturado oficial do InvoiceXpress</strong> (quadro “Faturado oficial”), o faturado é esse total; a caixa diária e as entradas do banco desse mês ficam só para conferência e não se somam.</li>
             <li>Os créditos <strong>TPA / Multibanco</strong> e os <strong>depósitos</strong> não contam outra vez: são o dinheiro da caixa a chegar ao banco. As entradas marcadas como “não conta” também ficam fora.</li>
             <li><strong>Despesas</strong> = saídas da conta CGD (sem transferências entre empresas) + faturas pagas em numerário. Faturas pagas por CGD não somam outra vez.</li>
             <li>A <strong>taxa turística</strong> (City MB, em numerário ou cobrada pelas plataformas) entra no faturado e sai nas despesas quando se paga à Câmara (“Taxa turística / CML”). No resultado anula-se: não é lucro nem prejuízo.</li>
@@ -128,13 +131,23 @@ function MonthRows({ m, open, onToggle }) {
         <td><strong>{open ? '▾' : '▸'} {monthLabel(m.month)}</strong>{!m.completo ? <span className="badge pending">{m.semCaixa ? 'falta a caixa' : 'falta o extrato'}</span> : m.semEntradasBanco && <span className="badge pending">sem entradas do banco</span>}</td>
         <td className="money">{euro(m.caixa.total)}</td>
         <td className="money">{euro(m.banco)}</td>
-        <td className="money"><strong>{euro(m.faturado)}</strong></td>
+        <td className="money"><strong>{euro(m.faturado)}</strong>{m.oficial && <div className="muted small">InvoiceXpress</div>}</td>
         <td className="money">{euro(m.despesas)}</td>
         <td className={`money ${m.completo ? tone(m.resultado) : 'muted'}`}>{m.completo ? <strong>{euro(m.resultado)}</strong> : 'incompleto'}</td>
       </tr>
       {open && (
         <tr className="result-detail"><td colSpan={6}>
           <div className="result-detail-grid">
+            {m.oficial && (
+              <div>
+                <div className="subhead">Faturado oficial ({m.oficial.origem})</div>
+                <Line label="Total com IVA" v={m.oficial.total} />
+                {m.oficial.semIva != null && <Line label="Total sem IVA" v={m.oficial.semIva} />}
+                {m.oficial.iva != null && <Line label="IVA" v={m.oficial.iva} />}
+                {m.oficial.taxaTuristica != null && <Line label="dos quais taxa turística" v={m.oficial.taxaTuristica} />}
+                <div className="muted small">Caixa + banco registados: {euro(m.faturadoRegistado)} (só para conferência, não se somam)</div>
+              </div>
+            )}
             <div>
               <div className="subhead">Caixa diária ({m.caixa.dias} dias)</div>
               <Line label="Recebido em numerário" v={m.caixa.dinheiro} />
@@ -163,6 +176,60 @@ function MonthRows({ m, open, onToggle }) {
 }
 
 const Line = ({ label, v }) => <div className="result-line"><span>{label}</span><strong>{euro(v)}</strong></div>
+
+// Faturado oficial do mês, copiado do InvoiceXpress (supabase/24_faturado_oficial.sql).
+// Serve para os meses em que a caixa diária está incompleta (ex.: setembro e outubro de 2026).
+function OficialPanel({ months, ready }) {
+  const { faturado_oficial, upsertLocal, removeLocal } = useData()
+  const toast = useToast()
+  const byMonth = new Map(faturado_oficial.map(o => [o.mes, o]))
+  const fmt = v => (v == null ? '' : Number(v).toFixed(2).replace('.', ','))
+
+  async function save(mes, field, text) {
+    const cur = byMonth.get(mes)
+    const blank = text.trim() === ''
+    const v = blank ? null : parseMoney(text)
+    if (!blank && (v == null || v < 0)) return toast('Valor inválido.', 'bad')
+    if ((cur?.[field] == null ? null : Number(cur[field])) === v) return
+    if (field === 'total' && v == null) {
+      if (!cur) return
+      const { error } = await supabase.from('faturado_oficial').delete().eq('id', cur.id)
+      if (error) return toast(`Não foi possível apagar: ${error.message}`, 'bad')
+      removeLocal('faturado_oficial', cur.id)
+      return toast(`${monthLabel(mes)} volta a usar a caixa diária e o banco.`)
+    }
+    if (!cur && field !== 'total') return toast('Escreve primeiro o Total.', 'bad')
+    const row = { mes, total: cur?.total ?? v, sem_iva: cur?.sem_iva ?? null, iva: cur?.iva ?? null, taxa_turistica: cur?.taxa_turistica ?? null, [field]: v }
+    const { data, error } = await supabase.from('faturado_oficial').upsert(row, { onConflict: 'mes' }).select().single()
+    if (error) return toast(`Não foi possível guardar: ${error.message}`, 'bad')
+    upsertLocal('faturado_oficial', data)
+    toast(`Faturado oficial de ${monthLabel(mes)} guardado.`)
+  }
+
+  const fields = [['total', 'Total'], ['sem_iva', 'Sem IVA'], ['iva', 'IVA'], ['taxa_turistica', 'Taxa turística']]
+  return (
+    <Panel title="Faturado oficial (InvoiceXpress)" hint="Para os meses em que a caixa diária está incompleta. Copia o Total, o Total sem IVA e o IVA do InvoiceXpress. Com Total preenchido, o faturado desse mês passa a ser esse valor (a caixa e o banco desse mês deixam de somar). Apaga o Total para voltar à caixa diária.">
+      {!ready ? <div className="notice warn">Para guardar o faturado oficial, executa uma vez o ficheiro supabase/24_faturado_oficial.sql no Supabase.</div> : (
+        <div className="tablewrap">
+          <table className="mini-table">
+            <thead><tr><th>Mês</th><th className="money">Caixa + banco</th>{fields.map(([f, l]) => <th key={f} className="money">{l}</th>)}</tr></thead>
+            <tbody>{months.length ? months.map(m => (
+              <tr key={m.month}>
+                <td>{monthLabel(m.month)}</td>
+                <td className="money">{euro(m.faturadoRegistado)}</td>
+                {fields.map(([f, l]) => (
+                  <td className="money" key={f}><input key={`${m.month}-${f}-${byMonth.get(m.month)?.[f] ?? ''}`} className="money-input" inputMode="decimal" aria-label={`${l} de ${monthLabel(m.month)}`}
+                    defaultValue={fmt(byMonth.get(m.month)?.[f])} placeholder="—"
+                    onBlur={e => save(m.month, f, e.target.value)} onKeyDown={e => e.key === 'Enter' && e.currentTarget.blur()} /></td>
+                ))}
+              </tr>
+            )) : <tr><td colSpan={6} className="emptybox">Sem meses com dados.</td></tr>}</tbody>
+          </table>
+        </div>
+      )}
+    </Panel>
+  )
+}
 
 // TSU e IRS de cada mês (vêm no documento da contabilidade; já estão pagos dentro dos "Gastos do mês").
 function EncargosPanel({ months, ready }) {
