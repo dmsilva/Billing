@@ -45,7 +45,7 @@ nos últimos dias do mês anterior e acabar nos primeiros dias do seguinte.
 Cada funcionário tem o nome no cabeçalho e duas colunas por baixo: "Entrada" e "Saída" (ex.: "7h00" e "15h30", ou "23" e "7").
 A grelha pode estar partida em blocos lado a lado, cada um com a sua coluna "DIA": junta os funcionários de todos os blocos
 e alinha-os pelo dia. Ao lado de alguns dias pode estar escrito "feriado".
-Cores das células: azul = férias; vermelho = falta justificada (ex.: "baixa medica"); verde = folga (às vezes com "*");
+Cores das células: azul = férias; vermelho = falta justificada, ou baixa médica quando a célula vermelha diz "baixa medica"; verde = folga (às vezes com "*");
 cinzento = sem horário. As linhas a laranja/salmão são só fins de semana (não querem dizer feriado).
 
 1. Em "meses", lista todos os meses que o documento tem.
@@ -56,14 +56,15 @@ cinzento = sem horário. As linhas a laranja/salmão são só fins de semana (n�
 5. Para cada funcionário, em "turnos", põe um código por linha de "dias" (o mesmo número de elementos):
    - "HH:MM-HH:MM" com as horas de entrada e saída (ex.: "07:00-15:30", "23:00-07:00", "12:00-20:00");
    - "FERIAS" se a célula estiver a azul ou disser férias;
-   - "FALTA" se estiver a vermelho ou disser falta ou baixa;
+   - "BAIXA" se disser baixa ou baixa médica (normalmente a vermelho);
+   - "FALTA" se estiver a vermelho sem dizer baixa, ou disser falta;
    - "FERIADO" se disser feriado (feriado gozado, sem horas);
    - "FOLGA" se estiver a verde sem horas;
    - "" se estiver vazia, cinzenta ou se o bloco desse funcionário não tiver essa linha.
 Transcreve exatamente o que está no documento, sem inventar horas. Verifica coluna a coluna que cada hora fica no funcionário certo.`
 }
 
-const CODIGOS = { FERIAS: 'ferias', FALTA: 'falta', FERIADO: 'feriado' }
+const CODIGOS = { FERIAS: 'ferias', FALTA: 'falta', BAIXA: 'baixa medica', 'BAIXA MEDICA': 'baixa medica', FERIADO: 'feriado' }
 
 // Código do modelo → célula igual à que sai do Excel ({ entrada, saida, texto, cor }).
 export function celulaDoTurno(turno) {

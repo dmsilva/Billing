@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import ExcelJS from 'exceljs'
-import { casarNome, corrigir, feriados, gerarExcel, gerarPdf, hora, lerData, lerOrdenados, lerVencimento, qtd } from '../src/lib/ordenados.js'
+import { casarNome, corrigir, feriados, gerarExcel, gerarPdf, hora, lerData, lerOrdenados, lerVencimento, notaFaltas, qtd } from '../src/lib/ordenados.js'
 
 const fill = argb => ({ type: 'pattern', pattern: 'solid', fgColor: { argb } })
 const ficheiro = async wb => { const b = await wb.xlsx.writeBuffer(); return { name: 'x.xlsx', arrayBuffer: async () => b } }
@@ -56,7 +56,7 @@ describe('ordenados para a contabilidade', () => {
     expect(d.empresa).toBe('Empresa, Lda.')
     expect(d.codigos).toMatchObject({ ajudCusto: 130, feriado: 126, noites: 181, bxMedica: 416, bxParentalidade: 413, bxSeguro: 417, ferias: 170 })
     const [galina, fabio, patricia] = d.linhas
-    expect(galina).toMatchObject({ codigo: 27, vencimento: 1150, feriados: [], noites: 0, ferias: [1, 2], faltas: [9], nota: '' })
+    expect(galina).toMatchObject({ codigo: 27, vencimento: 1150, feriados: [], noites: 0, ferias: [1, 2], faltas: [9], nota: 'Falta justificada: 9/10 (1 dia)' })
     // Recepcionista nocturno: sem noites, com os dias de horário de dia nas notas
     expect(fabio).toMatchObject({ codigo: 124, vencimento: 920, feriados: [5], noites: 0, diurnos: [20, 27], nota: 'Recepcionista nocturno. Horário diurno: 20, 27/10 (2 dias)' })
     expect(fabio.admissao).toBe('16/10/2025')
@@ -84,6 +84,31 @@ describe('ordenados para a contabilidade', () => {
     expect(ws.getCell('A5').fill?.fgColor?.argb).toBeUndefined()
     expect(ws.getCell('L6').fill.fgColor.argb).toBe('FFE5E5E5')
     expect(ws.getCell('A7').fill?.fgColor?.argb).toBeUndefined()
+  })
+
+  it('separa a baixa médica (vermelho com "baixa médica") das faltas e põe-na na coluna Bx. Médica', async () => {
+    const wbH = new ExcelJS.Workbook()
+    const ws = wbH.addWorksheet('Outubro 2026')
+    ws.getCell('B1').value = 'DIA'; ws.getCell('D1').value = 'Galia'
+    const dias = [28, 29, 30, ...Array.from({ length: 31 }, (_, i) => i + 1), 1]
+    dias.forEach((d, i) => { ws.getCell(i + 3, 3).value = d; ws.getCell(i + 3, 4).value = '7h00'; ws.getCell(i + 3, 5).value = '15h30' })
+    const linha = dia => dia + 5
+    for (const d of [13, 14, 15]) { ws.getCell(linha(d), 4).value = 'baixa medica'; ws.getCell(linha(d), 4).fill = fill('FFFF0000'); ws.getCell(linha(d), 5).value = null }
+    ws.getCell(linha(20), 4).value = 'Baixa Médica'; ws.getCell(linha(20), 5).value = null // escrito sem cor também conta
+    ws.getCell(linha(9), 4).fill = fill('FFFF0000') // vermelho sem texto = falta justificada
+    ws.getCell(linha(9), 4).value = null; ws.getCell(linha(9), 5).value = null
+    const b = await wbH.xlsx.writeBuffer()
+    const d = await lerOrdenados({ name: 'h.xlsx', arrayBuffer: async () => b }, await ordenados(), 2026, 10)
+    const galina = d.linhas[0]
+    expect(galina.baixas).toEqual([13, 14, 15, 20])
+    expect(galina.faltas).toEqual([9])
+    expect(qtd(corrigir(galina, 'baixas', '5'), 'baixas')).toBe(5)
+    expect(galina.nota).toBe('Falta justificada: 9/10 (1 dia)') // a baixa não vai para as notas
+    expect(notaFaltas([2, 4, 8], 12)).toBe('Faltas justificadas: 2, 4, 8/12 (3 dias)')
+    const wb = new ExcelJS.Workbook()
+    await wb.xlsx.load(await gerarExcel(d))
+    expect(wb.worksheets[0].getCell('H5').value).toBe(4) // Bx. Médica
+    expect(wb.worksheets[0].getCell('H6').value).toBeNull()
   })
 
   it('aceita correções à mão dos feriados, noites, férias e faltas', async () => {
