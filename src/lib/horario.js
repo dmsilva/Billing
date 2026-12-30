@@ -2,7 +2,7 @@
 // preencher o que falta respeitando o que já está marcado (férias aprovadas, folgas pedidas,
 // turnos já feitos) e avisar dos problemas (turno sem ninguém, menos de 11h de descanso…).
 // Lógica pura: sem React nem Supabase.
-import { feriados, hora, MESES, norm } from './ordenados.js'
+import { feriados, hora, MESES, norm, pascoa } from './ordenados.js'
 
 export const ESTADOS = {
   trabalho: 'Trabalho', folga: 'Folga', ferias: 'Férias', feriado: 'Feriado', falta: 'Falta', baixa: 'Baixa médica', indisponivel: 'Indisponível',
@@ -66,6 +66,19 @@ export function ehFeriado(d) {
   return feriadosCache[ano].has(d)
 }
 
+// Terça de Carnaval (47 dias antes da Páscoa): não é feriado nos ordenados, mas tem mais entradas.
+export const ehCarnaval = d => { const p = pascoa(Number(d.slice(0, 4))); return isoDe(new Date(p.getTime() - 47 * 86400000)) === d }
+// Quanto o dia costuma ter de movimento (para decidir onde falta o turno das 12h às 20h quando não há gente):
+// sextas, feriados e Carnaval primeiro, depois as vésperas, quintas, segundas; terças e quartas por último.
+export function pesoDoDia(d) {
+  const especial = x => ehFeriado(x) || ehCarnaval(x)
+  const dow = dataDe(d).getUTCDay()
+  if (especial(d) || dow === 5) return 4
+  if (especial(maisDias(d, 1))) return 3
+  if (dow === 4) return 2
+  if (dow === 1) return 1
+  return 0
+}
 export const nomeDoMes = mes => { const [a, m] = mes.split('-').map(Number); return `${MESES[m - 1][0].toUpperCase()}${MESES[m - 1].slice(1)} ${a}` }
 export function periodoDoMes(mes) {
   const [a, m] = mes.split('-').map(Number)
@@ -153,6 +166,7 @@ export function coberturaRececao(h, d) {
       for (const k of Object.keys(pontos)) if (i[0] <= pontos[k] && pontos[k] < i[1]) conta[k]++
     }
   }
+  conta.R = todos(h, 'rececao').filter(p => tipoTurno(cel(h, p.nome, d)) === 'R').length
   return conta
 }
 // Quem entra entre as 7h30 e as 10h na receção (reforço da manhã, ex.: Juan 8h–12h).
@@ -160,7 +174,9 @@ export function quemReforca(h, d) {
   return todos(h, 'rececao').filter(p => { const c = cel(h, p.nome, d); const e = trabalha(c) ? horas(c.entrada) : null; return e !== null && e > 7.5 && e <= 10 }).map(p => p.nome)
 }
 export const limpezaNoDia = (h, d) => todos(h, 'limpeza').filter(p => trabalha(cel(h, p.nome, d))).length
-export const precisaRececao = (h, d) => (ehAlta(h, d) ? h.regras.rececao.alta : h.regras.rececao.normal)
+// R = turno do meio (12h–20h): nos dias de semana há sempre um (7h–15h, 8h–12h gerência/Juan, 12h–20h, 15h–23h, noite);
+// ao fim de semana só quando não dá para ter 2 de manhã e 2 à tarde (Daniel, 30/12).
+export const precisaRececao = (h, d) => (ehAlta(h, d) ? { R: 0, ...h.regras.rececao.alta } : { R: 1, ...h.regras.rececao.normal })
 export const precisaLimpeza = (h, d) => (ehFds(d) ? h.regras.limpeza.fds : h.regras.limpeza.semana)
 
 // Horas de descanso entre dois turnos (null se um deles não for trabalho).
@@ -185,11 +201,12 @@ export function avisos(h) {
         if (c[k] === 0) r.push({ grave: true, tipo: 'vazio', data: d, area: 'rececao', texto: `Receção sem ninguém de ${nome}.` })
         else if (c[k] < q[k]) r.push({ grave: false, tipo: 'falta-gente', data: d, area: 'rececao', texto: `Receção com ${c[k]} de ${nome}; num dia ${ehFds(d) ? 'de fim de semana' : ehFeriado(d) ? 'feriado' : 'de verão'} são precisos ${q[k]}.` })
       }
-      if (q.M === 1 && c.M === 1) {
+      if (q.R > 0 && c.R < q.R) r.push({ grave: false, tipo: 'falta-gente', data: d, area: 'rececao', texto: 'Receção sem ninguém das 12h às 20h.' })
+      if (c.M === 1) {
         const quem = quemReforca(h, d)
         if (quem.length) r.push({ grave: false, tipo: 'reforco-feito', data: d, area: 'rececao', texto: `Reforço da manhã: ${quem.join(', ')}.` })
         else if ((h.regras.diasSemGerencia || []).includes(dataDe(d).getUTCDay())) r.push({ grave: true, tipo: 'reforco', data: d, area: 'rececao', texto: 'Só 1 rececionista de manhã e a gerência não pode vir às 8h neste dia da semana: falta o reforço das 8h às 12h (Juan ou outra pessoa).' })
-        else r.push({ grave: false, tipo: 'reforco', data: d, area: 'rececao', texto: 'Só 1 rececionista de manhã: reforço das 8h às 12h pela gerência.' })
+        else r.push({ grave: false, tipo: 'reforco', data: d, area: 'rececao', texto: ehAlta(h, d) ? 'Só 1 rececionista de manhã: reforço das 8h às 12h pela gerência (não havia alternativa).' : 'Só 1 rececionista de manhã: reforço das 8h às 12h pela gerência.' })
       }
     }
     const temLimpeza = todos(h, 'limpeza').some(p => trabalha(cel(h, p.nome, d)))
@@ -295,7 +312,7 @@ export function capacidade(h) {
       const precisos = s.reduce((t, d) => {
         if (area === 'limpeza') return t + precisaLimpeza(h, d)
         const q = precisaRececao(h, d)
-        return t + q.M + q.T + q.N
+        return t + q.M + q.T + q.N + (q.R || 0)
       }, 0)
       const equipa = ativos(h, area).filter(p => !p.extra).reduce((t, p) => t + diasDaSemana(h, p, s), 0)
       const extra = ativos(h, area).filter(p => p.extra).reduce((t, p) => t + diasDaSemana(h, p, s), 0)
@@ -364,7 +381,7 @@ export function preencher(h0) {
       const precisa = Object.fromEntries(s.map(d => {
         if (area === 'limpeza') return [d, Math.max(0, precisaLimpeza(h, d) - limpezaNoDia(h, d))]
         const q = precisaRececao(h, d), c = coberturaRececao(h, d)
-        return [d, Math.max(0, q.M - c.M) + Math.max(0, q.T - c.T) + Math.max(0, q.N - c.N) + (area === 'rececao' && !ehAlta(h, d) ? 0.5 : 0)]
+        return [d, Math.max(0, q.M - c.M) + Math.max(0, q.T - c.T) + Math.max(0, q.N - c.N) + Math.max(0, (q.R || 0) - (c.R || 0))]
       }))
       const fixa = new Set()
       // Limpeza: quem pode abrir às 7h e ainda está disponível em cada dia (não pôr folga a duas no mesmo dia
@@ -449,7 +466,9 @@ export function preencher(h0) {
     if (h.celulas[p.nome][d]) return false
     if (quota[chave(p, semanaDe[d])] <= 0 && !semQuota) return false
     const c = { estado: 'trabalho', ...t }
-    if (p.area === 'rececao' && p.turnos?.length && !p.turnos.includes(tipoTurno(c))) return false
+    // O turno do meio (12h–20h) pode ser feito por quem faz manhãs ou tardes.
+    const tt = tipoTurno(c)
+    if (p.area === 'rececao' && p.turnos?.length && !p.turnos.includes(tt) && !(tt === 'R' && (p.turnos.includes('M') || p.turnos.includes('T')))) return false
     const ant = maisDias(d, -1), seg = maisDias(d, 1)
     const d1 = descanso(ant, h.celulas[p.nome][ant], d, c)
     const d2 = descanso(d, c, seg, h.celulas[p.nome][seg])
@@ -507,6 +526,29 @@ export function preencher(h0) {
     return true
   }
 
+  // Receção, primeiro em todos os dias do mês: 1 de noite, 1 de manhã e 1 à tarde (o mínimo para a receção não ficar
+  // vazia). Depois, ao fim de semana, a 2.ª pessoa de manhã (assim a gerência não tem de vir); só então o resto, dia a dia.
+  const doMes = dias.filter(d => semanaDe[d] && d.slice(0, 7) === h.mes)
+  for (const d of doMes) {
+    for (const k of ['N', 'M', 'T']) {
+      if (coberturaRececao(h, d)[k] === 0) escolher('rececao', d, TURNOS_RECECAO[k], { semReforco: true })
+      if (coberturaRececao(h, d)[k] === 0) {
+        semQuota = true
+        escolher('rececao', d, TURNOS_RECECAO[k], { soRegulares: true, semReforco: true })
+        semQuota = false
+      }
+    }
+  }
+  for (const d of doMes.filter(x => ehAlta(h, x))) {
+    const q = precisaRececao(h, d)
+    while (coberturaRececao(h, d).M < q.M && escolher('rececao', d, TURNOS_RECECAO.M, { semReforco: true })) { /* continua */ }
+  }
+  // Turno do meio (12h–20h) nos dias de semana: primeiro nos dias com mais movimento (sextas, feriados, Carnaval,
+  // vésperas); se faltar gente, a falha fica numa segunda, terça ou quarta mais calma (Daniel, 30/12).
+  for (const d of doMes.filter(x => !ehAlta(h, x)).sort((a, b) => pesoDoDia(b) - pesoDoDia(a) || a.localeCompare(b))) {
+    const q = precisaRececao(h, d)
+    if (q.R > 0 && coberturaRececao(h, d).R < q.R) escolher('rececao', d, TURNOS_RECECAO.R, { semReforco: true })
+  }
   for (const d of dias) {
     if (!semanaDe[d] || d.slice(0, 7) !== h.mes) continue // o fim do mês anterior só serve de contexto
     // Receção: noite, manhã e tarde até ao mínimo; depois os dias a mais; por fim quem tem mesmo de trabalhar.
@@ -521,8 +563,16 @@ export function preencher(h0) {
         semQuota = false
       }
     }
+    // Turno do meio (12h–20h): nos dias de semana sempre; ao fim de semana quando não deu para 2 de manhã e 2 à tarde.
+    const cob = coberturaRececao(h, d)
+    const precisaMeio = q.R > 0 || (ehAlta(h, d) && (cob.M < q.M || cob.T < q.T))
+    if (precisaMeio && cob.R === 0) escolher('rececao', d, TURNOS_RECECAO.R, { semReforco: true })
     // Turno a mais na receção: 2.º de manhã nos dias de semana (dispensa o reforço das 8h–12h), senão 12h–20h.
-    const extraTurnos = () => (ehAlta(h, d) ? ['R', 'T', 'M'] : coberturaRececao(h, d).M < 2 ? ['M', 'R', 'T'] : ['R', 'T', 'M'])
+    const extraTurnos = () => {
+      const c = coberturaRececao(h, d), q2 = precisaRececao(h, d)
+      if (ehAlta(h, d)) return [...(c.M < q2.M ? ['M'] : []), ...(c.T < q2.T ? ['T'] : []), ...(c.R < 1 ? ['R'] : []), 'M', 'T']
+      return c.R < 1 ? ['R', 'M', 'T'] : c.M < 2 ? ['M', 'R', 'T'] : ['R', 'T', 'M']
+    }
     // Limpeza: mínimo do dia com o horário habitual de cada pessoa.
     let faltam = precisaLimpeza(h, d) - limpezaNoDia(h, d)
     while (faltam-- > 0 && escolher('limpeza', d, p => horarioLimpeza(p, d))) { /* continua */ }
@@ -549,9 +599,8 @@ export function preencher(h0) {
         if (d.slice(0, 7) !== h.mes) return false
         const c = h.celulas[p.nome][d]
         if (c && !(c.fixo === false && c.estado === 'folga')) return false
-        const q = precisaRececao(h, d)
-        return q.M === 1 && coberturaRececao(h, d).M === 1 && !quemReforca(h, d).length
-      }).sort((a, b) => semGer(b) - semGer(a) || a.localeCompare(b))
+        return coberturaRececao(h, d).M === 1 && !quemReforca(h, d).length
+      }).sort((a, b) => semGer(b) - semGer(a) || ehFds(b) - ehFds(a) || a.localeCompare(b))
       for (const d of cands) {
         if (falta <= 0) break
         const t = { entrada: p.habitual?.entrada || REFORCO.entrada, saida: p.habitual?.saida || REFORCO.saida }

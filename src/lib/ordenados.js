@@ -28,7 +28,7 @@ function valor(cell) {
 const texto = cell => norm(valor(cell) instanceof Date ? '' : valor(cell))
 const cor = cell => (cell.fill?.type === 'pattern' && cell.fill.fgColor?.argb ? cell.fill.fgColor.argb.toUpperCase() : '')
 
-function pascoa(y) {
+export function pascoa(y) {
   const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4
   const f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30
   const i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451)
