@@ -542,3 +542,5 @@ input.invalid{border-color:#c94a5a;background:#fff4f5}
 .hz-grelha td.hz-ds:first-child{width:34px;min-width:34px;max-width:34px;box-sizing:content-box;z-index:2}
 .hz-grelha tr>td.hz-dn:nth-child(2){position:sticky;left:46px;z-index:2;background:#fff}
 .hz-grelha tr.hz-fds>td.hz-dn:nth-child(2){background:#fdf0e6}
+.codigo-input{font-size:26px;letter-spacing:12px;text-align:center}
+.codigo-cell{display:flex;flex-wrap:wrap;align-items:center;gap:6px}.codigo-cell input{width:90px;letter-spacing:4px}.codigo-link{font-size:11px;word-break:break-all}

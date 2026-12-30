@@ -60,6 +60,8 @@ echo "Seed aplicado. A repetir para confirmar que é idempotente…"
 "${PSQL[@]}" -f "$ROOT/supabase/24_faturado_oficial.sql"
 "${PSQL[@]}" -f "$ROOT/supabase/25_horarios.sql"
 "${PSQL[@]}" -f "$ROOT/supabase/26_folgas_pedidas_janeiro.sql"
+"${PSQL[@]}" -f "$ROOT/supabase/27_codigos_acesso.sql"
+"${PSQL[@]}" -f "$ROOT/supabase/27_codigos_acesso.sql"
 "${PSQL[@]}" -f "$ROOT/supabase/04_verificacao.sql" >/dev/null
 "${PSQL[@]}" -f "$ROOT/supabase/test/02_rls_and_functions_test.sql"
 "${PSQL[@]}" -f "$ROOT/supabase/test/03_pagamentos_test.sql"
@@ -77,3 +79,4 @@ echo "Seed aplicado. A repetir para confirmar que é idempotente…"
 (cd "$ROOT" && "${PSQL[@]}" -f supabase/test/13_pagamento_airbnb_test.sql >/dev/null)
 "${PSQL[@]}" -f "$ROOT/supabase/test/14_dividas_test.sql"
 "${PSQL[@]}" -f "$ROOT/supabase/test/16_taxa_turistica_test.sql"
+"${PSQL[@]}" -f "$ROOT/supabase/test/17_codigos_acesso_test.sql"
