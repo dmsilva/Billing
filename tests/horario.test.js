@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { workbookJaneiro } from './fixtures/horarioJaneiro2027.js'
 import {
   avisos, comContexto, celulaDeTexto, corParaEstado, datasEntre, ehFds, exportarExcel, grelhaParaOrdenados, importarFolha, limparAutomatico,
-  limpezaNoDia, novoMes, preencher, coberturaRececao, periodoDoMes,
+  limpezaNoDia, novoMes, preencher, coberturaRececao, periodoDoMes, folgasSemana, dividaDoAnterior, folgaPedida, textoCelula,
 } from '../src/lib/horario.js'
 import { contarHorario, lerHorario } from '../src/lib/ordenados.js'
 import { lerPedidosTexto } from '../src/lib/pedidosTexto.js'
@@ -14,7 +14,10 @@ describe('horário dos colaboradores', () => {
     expect(celulaDeTexto('7-15')).toEqual({ estado: 'trabalho', entrada: '07:00', saida: '15:00' })
     expect(celulaDeTexto('7h30 16h')).toEqual({ estado: 'trabalho', entrada: '07:30', saida: '16:00' })
     expect(celulaDeTexto('23-7')).toEqual({ estado: 'trabalho', entrada: '23:00', saida: '07:00' })
-    expect(celulaDeTexto('*').estado).toBe('folga')
+    expect(celulaDeTexto('*')).toEqual({ estado: 'folga', pedida: true })
+    expect(celulaDeTexto('folga')).toEqual({ estado: 'folga' })
+    expect(folgaPedida({ estado: 'folga' })).toBe(false)
+    expect(textoCelula({ estado: 'folga', pedido: 'p1' })).toBe('Folga pedida')
     expect(celulaDeTexto('Férias').estado).toBe('ferias')
     expect(celulaDeTexto('feriado').estado).toBe('feriado')
     expect(celulaDeTexto('x').estado).toBe('indisponivel')
@@ -52,12 +55,15 @@ describe('horário dos colaboradores', () => {
 
   it('avisa do turno sem ninguém, do descanso curto e da quarta sem reforço', async () => {
     const graves = avisos(await janeiro()).filter(a => a.grave)
-    expect(graves.map(a => [a.data, a.tipo])).toEqual([
-      ['2027-01-08', 'vazio'],
-      ['2027-01-09', 'descanso'],
-      ['2027-01-20', 'reforco'],
+    expect(graves.map(a => [a.data, a.tipo, a.pessoa])).toEqual([
+      ['2027-01-03', 'folgas', 'Nádia'], // 6 dias na semana de 28/12 a 3/01: só 1 folga
+      ['2027-01-08', 'vazio', undefined],
+      ['2027-01-09', 'descanso', 'Luiz'],
+      ['2027-01-10', 'folgas', 'Luiz'],
+      ['2027-01-20', 'reforco', undefined],
     ])
-    expect(graves[1].texto).toContain('Luiz: só 8h de descanso')
+    expect(graves[2].texto).toContain('Luiz: só 8h de descanso')
+    expect(graves[0].texto).toContain('falta 1 folga, a dar na semana seguinte')
   })
 
   it('preenche só o que está vazio e não mexe no que está marcado', async () => {
@@ -141,6 +147,25 @@ describe('horário dos colaboradores', () => {
     expect(so('Joelma', 'folga').map(x => x[0])).toEqual(['2027-02-05', '2027-02-12', '2027-02-19', '2027-02-26'])
     expect(so('Silvia', 'folga')).toHaveLength(4)
     expect(r.naoPercebi.map(x => x.texto)).toEqual(['Juan pode vir às 8h dia 10', 'Guilherme gostava de ir ao médico'])
+  })
+
+  it('duas folgas por semana: a que faltou passa para a semana seguinte, também de um mês para o outro', async () => {
+    const h = await janeiro()
+    // Nádia trabalhou 6 dias na semana de 28/12 a 3/01: na semana seguinte só pode trabalhar 4.
+    const p = preencher(h)
+    const fs = folgasSemana(p)
+    expect(fs['Nádia|2026-12-28']).toMatchObject({ trabalho: 6, alvo: 5, excesso: 1 })
+    expect(fs['Nádia|2027-01-04']).toMatchObject({ divida: 1, alvo: 4, excesso: 0 })
+    expect(avisos(p).find(a => a.tipo === 'folga-compensada' && a.pessoa === 'Nádia').data).toBe('2027-01-10')
+    // Quem a app preenche fica sempre com 2 folgas (5 dias no máximo) em todas as semanas de janeiro.
+    for (const x of Object.values(fs)) if (x.semana[0] >= '2027-01-11' && x.completa) expect(x.trabalho, `${x.pessoa} ${x.semana[0]}`).toBeLessThanOrEqual(x.alvo)
+    // Do fim de janeiro para fevereiro: folga em falta na última semana passa para a primeira semana de fevereiro.
+    const j2 = { ...p, celulas: { ...p.celulas, Erik: { ...p.celulas.Erik } } }
+    for (const d of datasEntre('2027-01-18', '2027-01-24')) j2.celulas.Erik[d] = { estado: 'trabalho', entrada: '07:00', saida: '15:00', fixo: true }
+    const f = novoMes('2027-02', j2)
+    expect(dividaDoAnterior(f, j2)).toMatchObject({ Erik: 2 })
+    expect(f.dividaFolgas).toMatchObject({ Erik: 2 })
+    expect(folgasSemana(f)['Erik|2027-01-25'].alvo).toBe(3)
   })
 
   it('descarrega no formato do horário, que a página Ordenados lê', async () => {
