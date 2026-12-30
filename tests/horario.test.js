@@ -182,6 +182,8 @@ describe('horário dos colaboradores', () => {
     }
     expect(semMeio.length, semMeio.join(' ')).toBeLessThanOrEqual(2)
     expect(avisos(p).filter(a => a.texto.includes('12h às 20h')).map(a => a.data)).toEqual(semMeio)
+    // Se faltar o 12h–20h, nunca é numa sexta nem no Carnaval (9/02).
+    expect(semMeio.filter(d => new Date(`${d}T00:00:00Z`).getUTCDay() === 5 || d === '2027-02-09')).toEqual([])
     const fdsCom2 = datasEntre('2027-02-01', '2027-02-28').filter(d => ehFds(d) && coberturaRececao(p, d).M >= 2)
     expect(fdsCom2.length).toBeGreaterThanOrEqual(4)
     expect(avisos(p).filter(a => a.grave)).toEqual([])

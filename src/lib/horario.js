@@ -2,7 +2,7 @@
 // preencher o que falta respeitando o que já está marcado (férias aprovadas, folgas pedidas,
 // turnos já feitos) e avisar dos problemas (turno sem ninguém, menos de 11h de descanso…).
 // Lógica pura: sem React nem Supabase.
-import { feriados, hora, MESES, norm } from './ordenados.js'
+import { feriados, hora, MESES, norm, pascoa } from './ordenados.js'
 
 export const ESTADOS = {
   trabalho: 'Trabalho', folga: 'Folga', ferias: 'Férias', feriado: 'Feriado', falta: 'Falta', baixa: 'Baixa médica', indisponivel: 'Indisponível',
@@ -66,6 +66,19 @@ export function ehFeriado(d) {
   return feriadosCache[ano].has(d)
 }
 
+// Terça de Carnaval (47 dias antes da Páscoa): não é feriado nos ordenados, mas tem mais entradas.
+export const ehCarnaval = d => { const p = pascoa(Number(d.slice(0, 4))); return isoDe(new Date(p.getTime() - 47 * 86400000)) === d }
+// Quanto o dia costuma ter de movimento (para decidir onde falta o turno das 12h às 20h quando não há gente):
+// sextas, feriados e Carnaval primeiro, depois as vésperas, quintas, segundas; terças e quartas por último.
+export function pesoDoDia(d) {
+  const especial = x => ehFeriado(x) || ehCarnaval(x)
+  const dow = dataDe(d).getUTCDay()
+  if (especial(d) || dow === 5) return 4
+  if (especial(maisDias(d, 1))) return 3
+  if (dow === 4) return 2
+  if (dow === 1) return 1
+  return 0
+}
 export const nomeDoMes = mes => { const [a, m] = mes.split('-').map(Number); return `${MESES[m - 1][0].toUpperCase()}${MESES[m - 1].slice(1)} ${a}` }
 export function periodoDoMes(mes) {
   const [a, m] = mes.split('-').map(Number)
@@ -529,6 +542,12 @@ export function preencher(h0) {
   for (const d of doMes.filter(x => ehAlta(h, x))) {
     const q = precisaRececao(h, d)
     while (coberturaRececao(h, d).M < q.M && escolher('rececao', d, TURNOS_RECECAO.M, { semReforco: true })) { /* continua */ }
+  }
+  // Turno do meio (12h–20h) nos dias de semana: primeiro nos dias com mais movimento (sextas, feriados, Carnaval,
+  // vésperas); se faltar gente, a falha fica numa segunda, terça ou quarta mais calma (Daniel, 30/12).
+  for (const d of doMes.filter(x => !ehAlta(h, x)).sort((a, b) => pesoDoDia(b) - pesoDoDia(a) || a.localeCompare(b))) {
+    const q = precisaRececao(h, d)
+    if (q.R > 0 && coberturaRececao(h, d).R < q.R) escolher('rececao', d, TURNOS_RECECAO.R, { semReforco: true })
   }
   for (const d of dias) {
     if (!semanaDe[d] || d.slice(0, 7) !== h.mes) continue // o fim do mês anterior só serve de contexto
