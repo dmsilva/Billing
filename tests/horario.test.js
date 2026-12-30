@@ -168,6 +168,25 @@ describe('horário dos colaboradores', () => {
     expect(folgasSemana(f)['Erik|2027-01-25'].alvo).toBe(3)
   })
 
+  it('receção nos dias de semana: 7h–15h, 12h–20h, 15h–23h e noite; ao fim de semana primeiro 2 de manhã', async () => {
+    const jan = preencher(await janeiro())
+    const f = novoMes('2027-02', jan)
+    f.equipa.find(p => p.nome === 'Fábio').ativo = false
+    Object.assign(f.equipa.find(p => p.nome === 'Manuel'), { noturno: true, turnos: ['N'] })
+    const p = preencher(f) // equipa completa (sem as férias do René)
+    const semMeio = []
+    for (const d of datasEntre('2027-02-01', '2027-02-28')) {
+      const c = coberturaRececao(p, d)
+      if (!ehFds(d) && c.R < 1) semMeio.push(d)
+      expect(c.M * c.T * c.N, d).toBeGreaterThan(0)
+    }
+    expect(semMeio.length, semMeio.join(' ')).toBeLessThanOrEqual(2)
+    expect(avisos(p).filter(a => a.texto.includes('12h às 20h')).map(a => a.data)).toEqual(semMeio)
+    const fdsCom2 = datasEntre('2027-02-01', '2027-02-28').filter(d => ehFds(d) && coberturaRececao(p, d).M >= 2)
+    expect(fdsCom2.length).toBeGreaterThanOrEqual(4)
+    expect(avisos(p).filter(a => a.grave)).toEqual([])
+  })
+
   it('descarrega no formato do horário, que a página Ordenados lê', async () => {
     const h = preencher(await janeiro())
     const { default: ExcelJS } = await import('exceljs')
