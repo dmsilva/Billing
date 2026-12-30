@@ -91,14 +91,18 @@ export const excelHora = t => { const [h, m] = t.split(':'); return `${Number(h)
 export function textoCelula(c) {
   if (!c) return ''
   if (c.estado === 'trabalho') return `${curtaHora(c.entrada)}–${curtaHora(c.saida)}`
-  return c.estado === 'folga' ? 'Folga' : ESTADOS[c.estado] || ''
+  return c.estado === 'folga' ? (folgaPedida(c) ? 'Folga pedida' : 'Folga') : ESTADOS[c.estado] || ''
 }
+// Folga pedida pelo colaborador (no horário em papel, a verde com asterisco): tenta-se não mexer.
+// As outras folgas (a verde, sem asterisco) são as normais, postas por quem faz o horário ou pela app.
+export const folgaPedida = c => c?.estado === 'folga' && !!(c.pedida || c.pedido)
 
-// O que se escreve numa célula da grelha → célula ("7-15", "7h30 16h", "*", "férias", "feriado", "falta", "baixa", "x").
+// O que se escreve numa célula da grelha → célula ("7-15", "7h30 16h", "*" folga pedida, "folga", "férias", "feriado", "falta", "baixa", "x").
 export function celulaDeTexto(texto) {
   const t = norm(texto)
   if (!t) return null
-  if (t === '*' || t.startsWith('folga') || t === 'fo') return { estado: 'folga' }
+  if (t === '*' || t.startsWith('folga pedida')) return { estado: 'folga', pedida: true }
+  if (t.startsWith('folga') || t === 'fo' || t === 'f') return { estado: 'folga' }
   if (t.startsWith('feriado')) return { estado: 'feriado' }
   if (t.startsWith('fer') || t === 'fe') return { estado: 'ferias' }
   if (t.startsWith('falta')) return { estado: 'falta' }
@@ -201,6 +205,16 @@ export function avisos(h) {
       if (trabalha(c) && folgasFixas(p).includes(dataDe(d).getUTCDay())) r.push({ grave: false, tipo: 'folga-fixa', data: d, pessoa: p.nome, area: 'limpeza', texto: `${p.nome} trabalha neste dia (tem folga fixa à ${DIAS_NOME[dataDe(d).getUTCDay()]}).` })
     }
   }
+  for (const x of Object.values(folgasSemana(h))) {
+    const s = x.semana, fim = s[s.length - 1]
+    if (!x.completa || fim.slice(0, 7) !== h.mes) continue
+    const periodo = `semana de ${diaDoMes(s[0])}/${s[0].slice(5, 7)} a ${diaDoMes(fim)}/${fim.slice(5, 7)}`
+    if (x.excesso > 0) {
+      r.push({ grave: true, tipo: 'folgas', data: fim, pessoa: x.pessoa, area: x.area, texto: `${x.pessoa}: ${x.trabalho} dias de trabalho na ${periodo} (devia ter ${x.alvo}${x.divida ? `, já a compensar ${x.divida} folga da semana anterior` : ''}); falta${x.excesso > 1 ? 'm' : ''} ${x.excesso} folga${x.excesso > 1 ? 's' : ''}, a dar na semana seguinte.` })
+    } else if (x.divida > 0 && !x.vazios) {
+      r.push({ grave: false, tipo: 'folga-compensada', data: fim, pessoa: x.pessoa, area: x.area, texto: `${x.pessoa}: ${x.divida === 1 ? 'a folga que faltou' : `as ${x.divida} folgas que faltaram`} na semana anterior ${x.divida === 1 ? 'foi dada' : 'foram dadas'} na ${periodo}.` })
+    }
+  }
   for (const p of ativos(h)) {
     let seguidos = 0
     for (let i = 0; i < dias.length; i++) {
@@ -237,6 +251,40 @@ export function diasDaSemana(h, p, semana) {
   // Quem faz o reforço tem sempre os mesmos dias por semana (os dias indisponíveis só limitam a escolha).
   const aus = semana.filter(d => AUSENCIAS.includes(cel(h, p.nome, d)?.estado) && !(p.reforco && cel(h, p.nome, d)?.estado === 'indisponivel')).length
   return Math.round((Number(p.diasSemana) || 5) * (semana.length - aus) / 7)
+}
+
+// Duas folgas por semana, obrigatórias (Daniel, 29/12): cada semana (segunda a domingo) tem um alvo de dias de
+// trabalho (5 para quem faz 5 dias = 2 folgas). Quando não deu e alguém trabalhou a mais, a folga em falta passa
+// para a semana seguinte (o alvo dessa semana baixa), também do mês anterior para este (dividaFolgas).
+export function folgasSemana(h) {
+  const r = {}
+  for (const p of ativos(h)) {
+    if (p.extra || p.reforco) continue
+    let divida = Number(h.dividaFolgas?.[p.nome]) || 0
+    for (const s of semanas(h)) {
+      // O mínimo obrigatório são 2 folgas (no máximo 5 dias de trabalho, menos nas semanas com férias); quem faz
+      // menos dias (part-time) tem o seu número de dias, mas a folga em falta só conta face às 2 obrigatórias.
+      const base = diasDaSemana(h, { ...p, diasSemana: 5 }, s)
+      const alvo = Math.max(0, base - divida)
+      const trabalho = s.filter(d => trabalha(cel(h, p.nome, d))).length
+      const completa = s.length === 7
+      const excesso = Math.max(0, trabalho - alvo)
+      const vazios = s.filter(d => !cel(h, p.nome, d)).length
+      r[`${p.nome}|${s[0]}`] = { pessoa: p.nome, area: p.area, semana: s, base, divida, alvo, trabalho, excesso, completa, vazios }
+      divida = completa ? excesso : 0
+    }
+  }
+  return r
+}
+
+// Folgas em falta no fim do mês anterior que passam para a primeira semana deste (semana antes do início).
+export function dividaDoAnterior(h, anterior) {
+  if (!anterior?.celulas || !anterior.equipa) return {}
+  const fs = folgasSemana(anterior)
+  const seg = maisDias(h.inicio, -7)
+  const r = {}
+  for (const x of Object.values(fs)) if (x.semana[0] === seg && x.completa && x.excesso > 0) r[x.pessoa] = x.excesso
+  return r
 }
 
 // Capacidade da equipa por semana: turnos precisos vs dias de trabalho da equipa (ajuda a decidir o tamanho da equipa).
@@ -291,10 +339,14 @@ export function preencher(h0) {
 
   const quota = {} // por pessoa e semana: dias de trabalho que ainda faltam
   const chave = (p, s) => `${p.nome}|${s[0]}`
+  const fs = folgasSemana(h)
+  const seguinte = {}
+  semanas(h).forEach((s, i, todas) => { if (todas[i + 1]) seguinte[s[0]] = todas[i + 1] })
   for (const s of semanas(h)) {
     for (const p of pessoas) {
       const feitos = s.filter(d => trabalha(cel(h, p.nome, d))).length
-      quota[chave(p, s)] = Math.max(0, diasDaSemana(h, p, s) - feitos)
+      const alvo = Math.min(diasDaSemana(h, p, s), fs[chave(p, s)]?.alvo ?? 7)
+      quota[chave(p, s)] = Math.max(0, alvo - feitos)
     }
   }
   // Folgas planeadas por semana: cada pessoa tem de ter (dias livres − dias de trabalho) folgas; põem-se
@@ -392,9 +444,10 @@ export function preencher(h0) {
   const seguidosAntes = (p, d) => { let n = 0; for (let x = maisDias(d, -1); trabalha(h.celulas[p.nome][x]); x = maisDias(x, -1)) n++; return n }
   const seguidosDepois = (p, d) => { let n = 0; for (let x = maisDias(d, 1); trabalha(h.celulas[p.nome][x]); x = maisDias(x, 1)) n++; return n }
 
+  let semQuota = false
   function pode(p, d, t) {
     if (h.celulas[p.nome][d]) return false
-    if (quota[chave(p, semanaDe[d])] <= 0) return false
+    if (quota[chave(p, semanaDe[d])] <= 0 && !semQuota) return false
     const c = { estado: 'trabalho', ...t }
     if (p.area === 'rececao' && p.turnos?.length && !p.turnos.includes(tipoTurno(c))) return false
     const ant = maisDias(d, -1), seg = maisDias(d, 1)
@@ -436,7 +489,13 @@ export function preencher(h0) {
   const noitesNoMes = p => Object.entries(h.celulas[p.nome]).filter(([d, c]) => d.slice(0, 7) === h.mes && tipoTurno(c) === 'N').length
   const marcar = (p, d, t) => {
     h.celulas[p.nome][d] = { estado: 'trabalho', entrada: t.entrada, saida: t.saida, fixo: false }
-    quota[chave(p, semanaDe[d])]--
+    const k = chave(p, semanaDe[d])
+    if (quota[k] > 0) quota[k]--
+    else {
+      // Só quando um turno ficava sem ninguém: a folga que se perde passa para a semana seguinte.
+      const prox = seguinte[semanaDe[d][0]]
+      if (prox) quota[chave(p, prox)] = Math.max(0, quota[chave(p, prox)] - 1)
+    }
   }
   function escolher(area, d, t, { soRegulares = false, semReforco = false } = {}) {
     const cands = pessoas.filter(p => p.area === area && (!soRegulares || !p.extra) && !(semReforco && p.reforco))
@@ -455,6 +514,12 @@ export function preencher(h0) {
     for (const k of ['N', 'M', 'T']) {
       // Quem faz o reforço (Juan) só entra num turno se, sem ele, o turno ficasse sem ninguém.
       while (coberturaRececao(h, d)[k] < q[k] && escolher('rececao', d, TURNOS_RECECAO[k], { semReforco: coberturaRececao(h, d)[k] > 0 })) { /* continua */ }
+      // Se o turno ficava mesmo sem ninguém, vem alguém que já tem os dias da semana feitos (a folga passa para a semana seguinte).
+      if (coberturaRececao(h, d)[k] === 0) {
+        semQuota = true
+        escolher('rececao', d, TURNOS_RECECAO[k], { soRegulares: true, semReforco: true })
+        semQuota = false
+      }
     }
     // Turno a mais na receção: 2.º de manhã nos dias de semana (dispensa o reforço das 8h–12h), senão 12h–20h.
     const extraTurnos = () => (ehAlta(h, d) ? ['R', 'T', 'M'] : coberturaRececao(h, d).M < 2 ? ['M', 'R', 'T'] : ['R', 'T', 'M'])
@@ -583,7 +648,8 @@ export function lerCelulaExcel(cE, cS) {
   const hi = vE === null || vE === undefined || vE === '' ? null : dateParaHora(vE)
   const hf = vS === null || vS === undefined || vS === '' ? null : dateParaHora(vS)
   if (hi !== null && hf !== null && hi >= 0 && hi < 24 && hf >= 0 && hf <= 24) return { estado: 'trabalho', entrada: hhmm(hi), saida: hhmm(hf % 24) }
-  if (txt.includes('*') || corE === 'folga') return { estado: 'folga' }
+  if (txt.includes('*')) return { estado: 'folga', pedida: true }
+  if (corE === 'folga') return { estado: 'folga' }
   if (corE === 'indisponivel') return { estado: 'indisponivel' }
   if (corE === 'feriado') return { estado: 'feriado' }
   return null
@@ -709,7 +775,8 @@ export function novoMes(mes, anterior) {
       if (c) celulas[p.nome][d] = { ...c, fixo: true }
     }
   }
-  return { versao: 1, mes, inicio, fim, equipa, celulas, regras: { ...REGRAS_BASE, ...(anterior?.regras || {}) } }
+  const h = { versao: 1, mes, inicio, fim, equipa, celulas, regras: { ...REGRAS_BASE, ...(anterior?.regras || {}) } }
+  return { ...h, dividaFolgas: dividaDoAnterior(h, anterior) }
 }
 
 // Os últimos dias do mês anterior (antes do dia 1) vêm sempre do horário desse mês, tal como está agora.
@@ -717,6 +784,7 @@ export function comContexto(h, anterior) {
   if (!h || !anterior?.celulas) return h
   const fimAnt = maisDias(`${h.mes}-01`, -1)
   const celulas = { ...h.celulas }
+  const dividaFolgas = dividaDoAnterior(h, anterior)
   for (const p of h.equipa) {
     const dias = { ...(celulas[p.nome] || {}) }
     for (const d of datasEntre(h.inicio, fimAnt)) {
@@ -725,7 +793,7 @@ export function comContexto(h, anterior) {
     }
     celulas[p.nome] = dias
   }
-  return { ...h, celulas }
+  return { ...h, celulas, dividaFolgas }
 }
 
 // Pessoa nova acrescentada à mão na página.
@@ -829,7 +897,7 @@ export async function exportarExcel(h) {
         }
         if (!c) { if (ehFds(d)) { e.fill = fill(CORES.fds); s.fill = fill(CORES.fds) } return }
         ws.mergeCells(r, col, r, col + 1)
-        e.value = c.estado === 'folga' ? '*' : c.estado === 'baixa' ? 'Baixa Médica' : c.estado === 'indisponivel' ? '' : ESTADOS[c.estado].toLowerCase() === 'férias' ? 'Férias' : ESTADOS[c.estado].toLowerCase()
+        e.value = c.estado === 'folga' ? (folgaPedida(c) ? '*' : '') : c.estado === 'baixa' ? 'Baixa Médica' : c.estado === 'indisponivel' ? '' : ESTADOS[c.estado].toLowerCase() === 'férias' ? 'Férias' : ESTADOS[c.estado].toLowerCase()
         e.fill = fill(CORES[c.estado])
         e.alignment = { horizontal: 'center' }
         if (c.estado === 'ferias') e.font = { color: { argb: 'FFFFFFFF' } }

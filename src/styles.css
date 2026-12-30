@@ -522,3 +522,23 @@ input.invalid{border-color:#c94a5a;background:#fff4f5}
 .hz-escrever textarea { display: block; width: 100%; max-width: 720px; margin-top: 4px; font: inherit; padding: 8px; }
 .hz-lidos { margin-top: 8px; }
 .hz-nowrap { white-space: nowrap; }
+/* Horário em ecrã inteiro: só a barra e a grelha, nomes e dias sempre visíveis */
+.hz-ecra{position:fixed;inset:0;z-index:900;background:#fff;display:flex;flex-direction:column;padding:8px 10px;gap:8px}
+.hz-ecra>*:not(.hz-ecra-barra):not(.hz-grelha):not(.modal-backdrop){display:none!important}
+.hz-ecra .hz-grelha{flex:1;min-height:0;max-height:none;margin:0}
+.hz-ecra-barra{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.hz-ecra-acoes{margin-left:auto;display:flex;gap:8px}
+/* Horário em ecrã inteiro: só a barra e a grelha, nomes e dias sempre visíveis */
+.hz-ecra{position:fixed;inset:0;z-index:900;background:#fff;display:flex;flex-direction:column;padding:8px 10px;gap:8px}
+.hz-ecra>*:not(.hz-ecra-barra):not(.hz-grelha):not(.modal-backdrop){display:none!important}
+.hz-ecra .hz-grelha{flex:1;min-height:0;max-height:none;margin:0}
+.hz-ecra-barra{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.hz-ecra-acoes{margin-left:auto;display:flex;gap:8px}
+/* Coluna Gerência (reforço das 8h às 12h) */
+.hz-grelha .hz-ger-col{min-width:52px;font-weight:800}
+.hz-ger{background:#ead9ff!important;color:#5b2a9a}
+.hz-ger-falta{background:#e5484d!important;color:#fff}
+/* O número do dia também fica sempre visível ao deslocar para o lado */
+.hz-grelha td.hz-ds:first-child{width:34px;min-width:34px;max-width:34px;box-sizing:content-box;z-index:2}
+.hz-grelha tr>td.hz-dn:nth-child(2){position:sticky;left:46px;z-index:2;background:#fff}
+.hz-grelha tr.hz-fds>td.hz-dn:nth-child(2){background:#fdf0e6}
