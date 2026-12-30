@@ -10,6 +10,7 @@ import Login from './pages/Login'
 const Layout = lazy(() => import('./components/Layout'))
 const Rececao = lazy(() => import('./pages/Rececao'))
 const NovaPassword = lazy(() => import('./pages/NovaPassword'))
+const EntrarCodigo = lazy(() => import('./pages/EntrarCodigo'))
 const Dashboard = lazy(() => import('./pages/Dashboard'))
 const Resultados = lazy(() => import('./pages/Resultados'))
 const Analise = lazy(() => import('./pages/Analise'))
@@ -72,7 +73,8 @@ function Gate() {
   const loc = useLocation()
   if (loc.pathname === '/nova-password') return <NovaPassword />
   if (loading) return <Loading />
-  if (!session) return <Login />
+  if (!session) return loc.pathname === '/entrar' ? <EntrarCodigo /> : <Login />
+  if (loc.pathname === '/entrar') return <Navigate to="/" replace />
   if (role === 'pendente' || !role) return <Pending />
   if (loc.pathname.startsWith('/rececao')) return <Rececao />
   if (role !== 'admin') return <Navigate to="/rececao" replace />

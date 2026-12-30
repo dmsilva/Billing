@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useAuth } from '../auth/AuthProvider'
 import { localMode } from '../supabase'
+import { CODIGO_KEY } from '../data/codigos'
 
 export default function Login() {
   const { signIn, resetPassword } = useAuth()
@@ -9,6 +10,7 @@ export default function Login() {
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState(null)
   const isRececao = window.location.pathname.startsWith('/rececao')
+  const codigoU = (() => { try { return localStorage.getItem(CODIGO_KEY) } catch { return null } })()
 
   async function submit(e) {
     e.preventDefault()
@@ -35,6 +37,7 @@ export default function Login() {
         <label>Palavra-passe<input type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} required /></label>
         <button className="primary full" disabled={busy}>{busy ? 'A entrar…' : 'Entrar'}</button>
         <button type="button" className="link-btn" onClick={forgot}>Criar ou recuperar palavra-passe</button>
+        {codigoU && !isRececao && <a className="link-btn" href={`/entrar?u=${codigoU}`}>Entrar com o meu código</a>}
         {msg && <div className={`notice ${msg.tone}`}>{msg.text}</div>}
       </form>
     </div>
