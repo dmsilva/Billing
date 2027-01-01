@@ -538,6 +538,8 @@ input.invalid{border-color:#c94a5a;background:#fff4f5}
 .hz-grelha .hz-ger-col{min-width:52px;font-weight:800}
 .hz-ger{background:#ead9ff!important;color:#5b2a9a}
 .hz-ger-falta{background:#e5484d!important;color:#fff}
+.hz-ger-marcada{background:#c9a5f5!important;color:#3d1470}
+.hz-grelha .hz-clicavel{cursor:pointer}
 /* O número do dia também fica sempre visível ao deslocar para o lado */
 .hz-grelha td.hz-ds:first-child{width:34px;min-width:34px;max-width:34px;box-sizing:content-box;z-index:2}
 .hz-grelha tr>td.hz-dn:nth-child(2){position:sticky;left:46px;z-index:2;background:#fff}

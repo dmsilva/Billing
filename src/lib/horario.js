@@ -173,6 +173,14 @@ export function coberturaRececao(h, d) {
 export function quemReforca(h, d) {
   return todos(h, 'rececao').filter(p => { const c = cel(h, p.nome, d); const e = trabalha(c) ? horas(c.entrada) : null; return e !== null && e > 7.5 && e <= 10 }).map(p => p.nome)
 }
+// Dias em que a gerência (Patrícia ou Joel) foi marcada à mão para vir das 8h às 12h (h.gerencia = { 'AAAA-MM-DD': true }).
+export const gerenciaVem = (h, d) => !!h?.gerencia?.[d]
+export function marcarGerencia(h, d, vem) {
+  const gerencia = { ...(h.gerencia || {}) }
+  if (vem) gerencia[d] = true
+  else delete gerencia[d]
+  return { ...h, gerencia }
+}
 export const limpezaNoDia = (h, d) => todos(h, 'limpeza').filter(p => trabalha(cel(h, p.nome, d))).length
 // R = turno do meio (12h–20h): nos dias de semana há sempre um (7h–15h, 8h–12h gerência/Juan, 12h–20h, 15h–23h, noite);
 // ao fim de semana só quando não dá para ter 2 de manhã e 2 à tarde (Daniel, 30/12).
@@ -201,8 +209,9 @@ export function avisos(h) {
         if (c[k] === 0) r.push({ grave: true, tipo: 'vazio', data: d, area: 'rececao', texto: `Receção sem ninguém de ${nome}.` })
         else if (c[k] < q[k]) r.push({ grave: false, tipo: 'falta-gente', data: d, area: 'rececao', texto: `Receção com ${c[k]} de ${nome}; num dia ${ehFds(d) ? 'de fim de semana' : ehFeriado(d) ? 'feriado' : 'de verão'} são precisos ${q[k]}.` })
       }
-      if (q.R > 0 && c.R < q.R) r.push({ grave: false, tipo: 'falta-gente', data: d, area: 'rececao', texto: 'Receção sem ninguém das 12h às 20h.' })
-      if (c.M === 1) {
+      if (gerenciaVem(h, d)) r.push({ grave: false, tipo: 'reforco-feito', data: d, area: 'rececao', texto: 'Reforço da manhã: gerência (Patrícia ou Joel), das 8h às 12h.' })
+      else if (q.R > 0 && c.R < q.R) r.push({ grave: false, tipo: 'falta-gente', data: d, area: 'rececao', texto: 'Receção sem ninguém das 12h às 20h.' })
+      if (c.M === 1 && !gerenciaVem(h, d)) {
         const quem = quemReforca(h, d)
         if (quem.length) r.push({ grave: false, tipo: 'reforco-feito', data: d, area: 'rececao', texto: `Reforço da manhã: ${quem.join(', ')}.` })
         else if ((h.regras.diasSemGerencia || []).includes(dataDe(d).getUTCDay())) r.push({ grave: true, tipo: 'reforco', data: d, area: 'rececao', texto: 'Só 1 rececionista de manhã e a gerência não pode vir às 8h neste dia da semana: falta o reforço das 8h às 12h (Juan ou outra pessoa).' })
