@@ -11,8 +11,7 @@
 //   config — { automatico: true | false } liga ou desliga o envio automático.
 import { createHash } from 'node:crypto'
 import { createClient } from '@supabase/supabase-js'
-import { PORTAL_URL } from '../../src/lib/escala.js'
-import { dentroDasDatas, diasParaPortal, diferencas, emBlocos, lerResposta, mapaPessoas, mesValido, MES_MINIMO } from '../../src/lib/horarioPortal.js'
+import { dentroDasDatas, diasParaPortal, diferencas, emBlocos, lerResposta, mapaPessoas, mesValido, MES_MINIMO, PORTAL_URL } from '../../src/lib/horarioPortal.js'
 
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 const hojeLisboa = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Lisbon' })

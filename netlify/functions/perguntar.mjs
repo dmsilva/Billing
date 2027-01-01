@@ -6,8 +6,7 @@ import Anthropic from '@anthropic-ai/sdk'
 import { createClient } from '@supabase/supabase-js'
 import { SYSTEM_PROMPT, TOOLS, correrFerramenta, validarHistorico } from '../../src/lib/perguntas.js'
 import { friendlyClaudeError } from './ler-fatura.mjs'
-import { lerEscalaPortal } from '../../src/lib/escala.js'
-import { portalDoAmbiente } from './escala.mjs'
+import { lerEscalaDaApp } from '../../src/lib/escala.js'
 
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 
@@ -93,5 +92,5 @@ export default async req => {
   const supabase = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false }, global: { headers: { Authorization: `Bearer ${token}` } } })
   let body
   try { body = await req.json() } catch { return json(400, { error: 'Pedido inválido.' }) }
-  return answerQuestion({ supabase, anthropic: new Anthropic(), token, body, model: process.env.ANTHROPIC_MODEL || undefined, lerEscala: periodo => lerEscalaPortal({ ...periodo, ...portalDoAmbiente() }) })
+  return answerQuestion({ supabase, anthropic: new Anthropic(), token, body, model: process.env.ANTHROPIC_MODEL || undefined, lerEscala: periodo => lerEscalaDaApp(supabase, periodo) })
 }

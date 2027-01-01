@@ -106,7 +106,7 @@ Resposta:
 - Não fales de tabelas, colunas, SQL nem ferramentas: fala de faturas, extrato, caixa, entradas.
 
 Escala (quem trabalha):
-- Para saber quem trabalha, está de folga ou de férias num dia, usa a ferramenta escala (vem do Portal do Colaborador). Cada pessoa tem estado trabalho (com entrada, saída e turno manhã/tarde/noite), folga, ferias, feriado ou baixa. O turno da noite conta no dia em que começa (ex.: 23:00–07:00 de sábado para domingo é sábado).
+- Para saber quem trabalha, está de folga ou de férias num dia, usa a ferramenta escala (vem do horário feito na app, página Fazer o horário). Cada pessoa tem estado trabalho (com entrada, saída e turno manhã/tarde/noite), folga, ferias, feriado, falta, baixa ou indisponivel. Os dias em sem_horario não têm horário registado na app (só há horário desde 28/12/2026): diz isso, não digas que ninguém trabalhou. O turno da noite conta no dia em que começa (ex.: 23:00–07:00 de sábado para domingo é sábado).
 - "Hoje", "amanhã", "sábado" contam a partir da data de hoje que vem na pergunta.
 - Para dias passados, quem fechou cada turno da caixa está nos turnos da app de caixa: serve para confirmar quem esteve de facto.
 - Responde por turno (Manhã, Tarde, Noite) com as horas, separando Receção e Limpeza (pelo nome_turno); junta no fim quem está de folga ou férias se for útil.
@@ -145,7 +145,7 @@ export const TOOLS = [
   },
   {
     name: 'escala',
-    description: `Escala de quem trabalha, do Portal do Colaborador (só leitura). Devolve uma linha por pessoa e por dia: data, pessoa, estado (trabalho | folga | ferias | feriado | baixa), entrada e saida (HH:MM), turno (${Object.keys(TURNOS).join(' | ')}) e nome_turno (ex.: "Receção noite", "Limpeza 7h00"). Máx. ${MAX_DIAS + 1} dias por pedido.`,
+    description: `Escala de quem trabalha, do horário feito na app (só leitura). Devolve uma linha por pessoa e por dia: data, pessoa, estado (trabalho | folga | ferias | feriado | falta | baixa | indisponivel), entrada e saida (HH:MM), turno (${Object.keys(TURNOS).join(' | ')}) e nome_turno (ex.: "Receção noite", "Limpeza 7h00"). Máx. ${MAX_DIAS + 1} dias por pedido.`,
     input_schema: {
       type: 'object',
       properties: {
@@ -341,7 +341,7 @@ export async function resultados(supabase, input) {
 
 const semAcentos = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 
-// Escala do Portal do Colaborador. lerEscala({ de, ate }) é dada pela função do Netlify (precisa da chave).
+// Escala do horário feito na app. lerEscala({ de, ate }) é dada pela função do Netlify (lê a tabela horarios).
 export async function escala(input, lerEscala) {
   if (!lerEscala) return { erro: 'A escala não está disponível aqui.' }
   const r = await lerEscala({ de: input?.de, ate: input?.ate })
@@ -350,7 +350,7 @@ export async function escala(input, lerEscala) {
   let linhas = r.linhas
   if (input?.pessoa) linhas = linhas.filter(l => semAcentos(l.pessoa).includes(semAcentos(input.pessoa)))
   if (input?.so_quem_trabalha) linhas = linhas.filter(l => l.estado === 'trabalho')
-  return { total: linhas.length, reforco_8h_12h: reforco, linhas: linhas.map(({ data, pessoa, estado, entrada, saida, turno, nome_turno }) => (
+  return { total: linhas.length, ...(r.semHorario?.length ? { sem_horario: r.semHorario } : {}), reforco_8h_12h: reforco, linhas: linhas.map(({ data, pessoa, estado, entrada, saida, turno, nome_turno }) => (
     estado === 'trabalho' ? { data, pessoa, estado, entrada, saida, turno, nome_turno } : { data, pessoa, estado })) }
 }
 

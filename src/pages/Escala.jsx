@@ -39,6 +39,7 @@ export default function Escala() {
   const [dia, setDia] = useState(hoje)
   const [linhas, setLinhas] = useState(null)
   const [erro, setErro] = useState(null)
+  const [semHorario, setSemHorario] = useState([])
 
   const inicioGrelha = dia
   const fim = maisDiasIso(inicioGrelha, DIAS_GRELHA - 1)
@@ -47,7 +48,7 @@ export default function Escala() {
     setLinhas(null)
     lerEscala(inicioGrelha, fim).then(r => {
       if (!ativo) return
-      if (r.error) { setErro(r); setLinhas([]) } else { setErro(null); setLinhas(r.linhas) }
+      if (r.error) { setErro(r); setLinhas([]); setSemHorario([]) } else { setErro(null); setLinhas(r.linhas); setSemHorario(r.semHorario || []) }
     })
     return () => { ativo = false }
   }, [inicioGrelha, fim])
@@ -68,7 +69,7 @@ export default function Escala() {
         <div>
           <div className="qt-eyebrow">{dia === hoje ? 'Hoje' : dia === maisDiasIso(hoje, 1) ? 'Amanhã' : dia === maisDiasIso(hoje, -1) ? 'Ontem' : diaSemana(dia)}</div>
           <h2>{diaSemana(dia)}, {dataLonga(dia)}</h2>
-          <p>{aCarregar ? 'A ler a escala…' : resumo.temEscala ? `${resumo.total} ${resumo.total === 1 ? 'pessoa a trabalhar' : 'pessoas a trabalhar'}` : 'Sem escala para este dia'}</p>
+          <p>{aCarregar ? 'A ler a escala…' : resumo.temEscala ? `${resumo.total} ${resumo.total === 1 ? 'pessoa a trabalhar' : 'pessoas a trabalhar'}` : semHorario.includes(dia) ? 'Sem horário registado na app para este dia' : 'Sem escala para este dia'}</p>
         </div>
         <div className="qt-nav">
           <button onClick={() => setDia(maisDiasIso(dia, -1))} aria-label="Dia anterior">‹</button>
@@ -78,7 +79,8 @@ export default function Escala() {
         </div>
       </div>
 
-      {erro && <div className={`notice ${erro.configurar ? 'warn' : 'bad'}`}>{erro.error}</div>}
+      {erro && <div className="notice bad">{erro.error}</div>}
+      {!erro && semHorario.length > 0 && <div className="notice warn">Sem horário registado na app para {semHorario.length === 1 ? 'o dia' : `${semHorario.length} dias`} {semHorario.length <= 3 ? semHorario.map(d => `${d.slice(8, 10)}/${d.slice(5, 7)}`).join(', ') : `de ${semHorario[0].slice(8, 10)}/${semHorario[0].slice(5, 7)} a ${semHorario.at(-1).slice(8, 10)}/${semHorario.at(-1).slice(5, 7)}`}. O horário faz-se na página Fazer o horário.</div>}
 
       <div className="qt-turnos">
         {resumo.turnos.map(t => (
@@ -164,7 +166,7 @@ export default function Escala() {
           </table>
         </div>
       </section>
-      <p className="qt-nota">A escala vem do Portal do Colaborador. Nos dias que já passaram aparece também quem fechou cada turno da caixa.</p>
+      <p className="qt-nota">A escala vem do horário feito na app (página Fazer o horário), que é o mesmo que vai para o Portal do Colaborador. Nos dias que já passaram aparece também quem fechou cada turno da caixa.</p>
     </div>
   )
 }
