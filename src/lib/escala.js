@@ -1,12 +1,10 @@
-// Escala: quem trabalha em cada dia. A escala vive no Portal do Colaborador (outro projeto Supabase);
-// a Fatura Chalet lê-a só em leitura pela função escala_faturaclaro (ver docs/portal-escala.sql),
-// protegida por uma chave que só existe no servidor do Netlify. Lógica pura + leitura no servidor.
+// Escala: quem trabalha em cada dia. Vem do horário feito na app (tabela horarios, página Fazer o horário),
+// que é também o que se envia para o Portal do Colaborador. Lógica pura + leitura da tabela.
 
 export const TURNOS = { manha: 'Manhã', tarde: 'Tarde', noite: 'Noite' }
 export const ORDEM_TURNOS = ['manha', 'tarde', 'noite']
-export const ESTADOS = { ferias: 'Férias', baixa: 'Baixa', feriado: 'Feriado', folga: 'Folga' }
+export const ESTADOS = { ferias: 'Férias', baixa: 'Baixa', feriado: 'Feriado', falta: 'Falta', folga: 'Folga', indisponivel: 'Indisponível' }
 export const MAX_DIAS = 62
-export const PORTAL_URL = 'https://zxgpnxrrywbfkokhpisa.supabase.co'
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/
 const iso = d => d.toISOString().slice(0, 10)
@@ -28,16 +26,46 @@ export function turnoDe(entrada) {
   return hora < 12 ? 'manha' : 'tarde'
 }
 
-// Linha do portal ({ data, pessoa, folga, motivo, entrada, saida, turno }) → linha da escala da app.
-export function linhaDoPortal(r) {
-  const data = String(r?.data || '').slice(0, 10)
-  const pessoa = String(r?.pessoa || '').trim()
-  if (!ISO.test(data) || !pessoa) return null
-  if (r.folga || !hhmm(r.entrada)) {
-    const estado = ESTADOS[r.motivo] ? r.motivo : 'folga'
-    return { data, pessoa, estado, entrada: null, saida: null, turno: null, nome_turno: null }
+// Nome do turno como aparece na página: "Receção manhã", "Receção 12h–20h", "Limpeza 7h00".
+const horaCurta = t => `${Number(t.slice(0, 2))}h${t.slice(3, 5) === '00' ? '' : t.slice(3, 5)}`
+export function nomeDoTurno(area, entrada, saida) {
+  if (area === 'limpeza') return `Limpeza ${Number(entrada.slice(0, 2))}h${entrada.slice(3, 5)}`
+  const fixo = { '07:00|15:00': 'manhã', '15:00|23:00': 'tarde', '23:00|07:00': 'noite' }[`${entrada}|${saida}`]
+  return `Receção ${fixo || `${horaCurta(entrada)}–${horaCurta(saida)}`}`
+}
+
+const mesesEntre = (de, ate) => {
+  const r = []
+  let [a, m] = de.slice(0, 7).split('-').map(Number)
+  const [a2, m2] = ate.slice(0, 7).split('-').map(Number)
+  while (a < a2 || (a === a2 && m <= m2)) { r.push(`${a}-${String(m).padStart(2, '0')}`); m++; if (m > 12) { m = 1; a++ } }
+  return r
+}
+const mesDepois = mes => { const [a, m] = mes.split('-').map(Number); return m === 12 ? `${a + 1}-01` : `${a}-${String(m + 1).padStart(2, '0')}` }
+// Meses da tabela horarios precisos para um período (o mês seguinte também, porque começa na segunda antes do dia 1).
+export const mesesParaPeriodo = (de, ate) => { const l = mesesEntre(de, ate); return [...l, mesDepois(l[l.length - 1])] }
+
+// Horário da app (registos { mes, dados } da tabela horarios) → linhas da escala de um período.
+// Cada dia vem do registo do próprio mês; os últimos dias de um mês sem registo próprio vêm do mês seguinte.
+// semHorario = dias sem horário registado na app (não quer dizer que ninguém trabalhou).
+export function linhasDoHorario(registos, de, ate) {
+  const porMes = Object.fromEntries((registos || []).filter(r => r?.dados?.celulas).map(r => [r.mes, r.dados]))
+  const linhas = [], semHorario = []
+  for (let d = de; d <= ate; d = maisDiasIso(d, 1)) {
+    let h = porMes[d.slice(0, 7)]
+    if (!h || (h.inicio && d < h.inicio) || (h.fim && d > h.fim)) h = Object.values(porMes).find(x => x.inicio <= d && d <= x.fim)
+    if (!h) { semHorario.push(d); continue }
+    const area = Object.fromEntries((h.equipa || []).map(p => [p.nome, p.area]))
+    for (const [pessoa, dias] of Object.entries(h.celulas)) {
+      const c = dias?.[d]
+      if (!c) continue
+      if (c.estado === 'trabalho' && hhmm(c.entrada) && hhmm(c.saida)) {
+        const entrada = hhmm(c.entrada), saida = hhmm(c.saida)
+        linhas.push({ data: d, pessoa, estado: 'trabalho', entrada, saida, turno: turnoDe(entrada), nome_turno: nomeDoTurno(area[pessoa], entrada, saida) })
+      } else if (ESTADOS[c.estado]) linhas.push({ data: d, pessoa, estado: c.estado, entrada: null, saida: null, turno: null, nome_turno: null })
+    }
   }
-  return { data, pessoa, estado: 'trabalho', entrada: hhmm(r.entrada), saida: hhmm(r.saida), turno: turnoDe(r.entrada), nome_turno: r.turno || null }
+  return { linhas, semHorario }
 }
 
 export function validarPeriodo(de, ate) {
@@ -46,31 +74,14 @@ export function validarPeriodo(de, ate) {
   return null
 }
 
-// Lê a escala do portal (só no servidor: precisa da chave). Devolve { linhas } ou { erro }.
-export async function lerEscalaPortal({ de, ate, url = PORTAL_URL, anonKey, chave, fetchImpl = fetch }) {
+// Lê a escala de um período da tabela horarios (com o cliente Supabase de quem pede: só a administração vê).
+// Devolve { linhas, semHorario } ou { erro }.
+export async function lerEscalaDaApp(supabase, { de, ate }) {
   const invalido = validarPeriodo(de, ate)
   if (invalido) return { erro: invalido }
-  if (!anonKey || !chave) return { erro: 'A ligação à escala do Portal do Colaborador ainda não está configurada (faltam PORTAL_SUPABASE_ANON_KEY e PORTAL_ESCALA_CHAVE no Netlify).', configurar: true }
-  let res
-  try {
-    res = await fetchImpl(`${url.replace(/\/+$/, '')}/rest/v1/rpc/escala_faturaclaro`, {
-      method: 'POST',
-      // A chave antiga (anon, um JWT) também vai em Authorization; a nova (sb_publishable_…) só em apikey.
-      headers: { apikey: anonKey, ...(anonKey.startsWith('eyJ') ? { authorization: `Bearer ${anonKey}` } : {}), 'content-type': 'application/json', accept: 'application/json' },
-      body: JSON.stringify({ p_chave: chave, p_inicio: de, p_fim: ate }),
-    })
-  } catch {
-    return { erro: 'Não foi possível ligar ao Portal do Colaborador. Tenta outra vez.' }
-  }
-  if (!res.ok) {
-    const corpo = await res.json().catch(() => ({}))
-    if (res.status === 404 || corpo?.code === 'PGRST202') return { erro: 'Falta criar a função escala_faturaclaro no Portal do Colaborador.', configurar: true }
-    if (/chave/i.test(corpo?.message || '')) return { erro: 'O Portal do Colaborador recusou a chave: a PORTAL_ESCALA_CHAVE não corresponde à da função escala_faturaclaro.', configurar: true }
-    return { erro: `O Portal do Colaborador respondeu com erro ${res.status}.` }
-  }
-  const rows = await res.json().catch(() => null)
-  if (!Array.isArray(rows)) return { erro: 'O Portal do Colaborador devolveu uma resposta inválida.' }
-  return { linhas: rows.map(linhaDoPortal).filter(Boolean) }
+  const { data, error } = await supabase.from('horarios').select('mes,dados').in('mes', mesesParaPeriodo(de, ate))
+  if (error) return { erro: `Não consegui ler o horário: ${error.message}` }
+  return linhasDoHorario(data, de, ate)
 }
 
 // Turnos da app de caixa: "7h" fecha a noite, "15h" a manhã e "23h" a tarde.
@@ -100,7 +111,7 @@ export function curto(l) {
   return `${h(l.entrada)}–${h(l.saida)}`
 }
 
-// Área pela designação do turno no portal ("Receção manhã", "Limpeza 7h00"); sem designação fica "Outros".
+// Área pela designação do turno ("Receção manhã", "Limpeza 7h00"); sem designação fica "Outros".
 export const AREAS = { rececao: 'Receção', limpeza: 'Limpeza', outros: 'Outros' }
 export function areaDe(nomeTurno) {
   const t = String(nomeTurno || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
