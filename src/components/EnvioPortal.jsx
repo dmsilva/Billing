@@ -9,6 +9,7 @@ function Resultado({ r }) {
   if (!r) return null
   if (r.error) return <div className="notice danger-text">{r.error}</div>
   if (r.desligado) return null
+  if (r.dias === undefined) return 'automatico' in r ? <div className="notice">Envio automático {r.automatico ? 'ligado' : 'desligado'}.</div> : null
   const titulo = r.teste ? 'Teste (nada foi gravado no portal)' : 'Envio'
   return (
     <div className={`notice ${r.falhou || r.falhas?.length ? 'danger-text' : ''}`}>

@@ -2,6 +2,7 @@
 // Lógica pura: que dias mandar, comparar com o último envio e ler a resposta do portal.
 // A chamada ao portal só acontece no servidor (netlify/functions/enviar-horario.mjs).
 
+export const PORTAL_URL = 'https://zxgpnxrrywbfkokhpisa.supabase.co' // Portal do Colaborador (Supabase)
 export const MES_MINIMO = '2027-01' // não se enviam meses anteriores (Daniel, 01/01/2027)
 export const MAX_POR_PEDIDO = 1000
 export const DIAS_ATRAS = 62
