@@ -546,3 +546,6 @@ input.invalid{border-color:#c94a5a;background:#fff4f5}
 .hz-grelha tr.hz-fds>td.hz-dn:nth-child(2){background:#fdf0e6}
 .codigo-input{font-size:26px;letter-spacing:12px;text-align:center}
 .codigo-cell{display:flex;flex-wrap:wrap;align-items:center;gap:6px}.codigo-cell input{width:90px;letter-spacing:4px}.codigo-link{font-size:11px;word-break:break-all}
+.hz-topo-aviso{margin:0 0 10px;padding:9px 13px;border-radius:10px;font-size:13px}
+.hz-topo-graves{background:#fdecee;border:1px solid #f5c2c7;color:#9b1c24}
+.hz-topo-aviso a{font-weight:750;margin-left:6px}
