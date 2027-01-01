@@ -272,6 +272,7 @@ export default function Horario() {
     setAlterado(false)
   }, [mes, guardados])
   useEffect(() => { setEnvio(null) }, [mes])
+  const envioFalhou = !!(envio && (envio.error || envio.falhou || envio.falhas?.length))
 
   const mudar = novo => { setH(novo); setAlterado(true) }
   const anterior = guardados[mesAntes(mes)]?.dados
@@ -300,7 +301,7 @@ export default function Horario() {
     // Depois de bem guardado: envia para o portal (no servidor) os dias alterados, se o envio automático estiver ligado.
     const r = await pedirEnvio({ mes, modo: 'auto' })
     setEnvio({ ...r, quando: Date.now() })
-    if (r.error || r.falhou || r.falhas?.length) toast('O horário ficou guardado, mas o envio para o portal falhou. Vê o aviso em “Enviar para o Portal do Colaborador”.', 'bad')
+    if (r.error || r.falhou || r.falhas?.length) toast('O horário ficou guardado, mas o envio para o portal falhou. Vê o aviso por cima da grelha.', 'bad')
     else if (!r.desligado && r.dias) toast(`Enviado para o portal: ${r.dias} ${r.dias === 1 ? 'dia' : 'dias'}.`)
   }
 
@@ -362,42 +363,14 @@ export default function Horario() {
 
       {!h && <Panel><div className="emptybox">Ainda não há horário de {nomeDoMes(mes)}. Carrega em “Criar o horário”: a equipa, as regras e os últimos dias de {nomeDoMes(mesAntes(mes))} vêm do mês anterior.</div></Panel>}
 
-      {h && (
-        <Panel title="Pedidos dos colaboradores" hint="Folgas, férias, dias em que não podem e preferências de turno. Depois carrega em “Sugerir horário”: os pedidos entram na grelha e a app preenche o resto; aqui vês se cada pedido ficou cumprido e, se não, porquê.">
-          <Pedidos h={h} onChange={mudar} />
-        </Panel>
-      )}
-
-      {h && <EnvioPortal mes={mes} h={h} alterado={alterado} ultimoEnvio={envio} onRepetir={() => setEnvio(null)} />}
-
       {h && verEquipa && (
         <Panel title="Equipa e regras" hint="Quem entra na proposta, quantos dias trabalha por semana e quem só vem quando faltar alguém (reserva). Fica guardado para os meses seguintes.">
           <Equipa h={h} onChange={mudar} />
         </Panel>
       )}
 
-      {h && (
-        <div className="hz-resumo">
-          <div className={`hz-kpi ${graves.length ? 'mau' : 'bom'}`}><strong>{graves.length}</strong><span>{graves.length === 1 ? 'problema grave' : 'problemas graves'}</span></div>
-          <div className="hz-kpi"><strong>{vazios}</strong><span>dias por preencher</span></div>
-          <div className="hz-kpi"><strong>{propostos}</strong><span>propostos pela app</span></div>
-          <div className="hz-kpi"><strong>{reforcos.length}</strong><span>manhãs com reforço da gerência (8h–12h){comReforco.length ? ` · ${comReforco.length} com reforço da equipa` : ''}</span></div>
-        </div>
-      )}
-
-      {h && (graves.length > 0 || outros.length > 0) && (
-        <Panel title="Avisos" hint={graves.length ? 'A vermelho o que tem mesmo de ser corrigido. Clica numa célula da grelha para a mudar.' : 'Sem problemas graves.'}>
-          <ul className="hz-avisos">
-            {graves.map((a, i) => <li key={`g${i}`} className="grave">{a.data && <b>{fmtData(a.data)}</b>} {a.texto}</li>)}
-          </ul>
-          {outros.length > 0 && (
-            <details className="hz-outros">
-              <summary>Outros avisos ({outros.length}): turnos com menos gente do que as regras pedem, dias por preencher</summary>
-              <ul className="hz-avisos">{outros.map((a, i) => <li key={`o${i}`}>{a.data && <b>{fmtData(a.data)}</b>} {a.texto}</li>)}</ul>
-            </details>
-          )}
-        </Panel>
-      )}
+      {h && envioFalhou && <div className="notice bad hz-topo-aviso">O horário ficou guardado, mas o envio para o portal falhou. <a href="#hz-envio">Ver o aviso</a></div>}
+      {h && graves.length > 0 && <div className="hz-topo-aviso hz-topo-graves"><b>{graves.length} {graves.length === 1 ? 'problema grave' : 'problemas graves'}</b> (dias com ! na grelha). <a href="#hz-avisos">Ver os avisos</a></div>}
 
       {h && (
         <div className="hz-grelha tablewrap">
@@ -476,6 +449,37 @@ export default function Horario() {
           <span className="muted small">ⓡ = só quando faltar alguém · d = dias de trabalho · n = noites</span>
         </div>
       )}
+
+      {h && (
+        <div className="hz-resumo">
+          <div className={`hz-kpi ${graves.length ? 'mau' : 'bom'}`}><strong>{graves.length}</strong><span>{graves.length === 1 ? 'problema grave' : 'problemas graves'}</span></div>
+          <div className="hz-kpi"><strong>{vazios}</strong><span>dias por preencher</span></div>
+          <div className="hz-kpi"><strong>{propostos}</strong><span>propostos pela app</span></div>
+          <div className="hz-kpi"><strong>{reforcos.length}</strong><span>manhãs com reforço da gerência (8h–12h){comReforco.length ? ` · ${comReforco.length} com reforço da equipa` : ''}</span></div>
+        </div>
+      )}
+
+      {h && (graves.length > 0 || outros.length > 0) && (
+        <div id="hz-avisos"><Panel title="Avisos" hint={graves.length ? 'A vermelho o que tem mesmo de ser corrigido. Clica numa célula da grelha para a mudar.' : 'Sem problemas graves.'}>
+          <ul className="hz-avisos">
+            {graves.map((a, i) => <li key={`g${i}`} className="grave">{a.data && <b>{fmtData(a.data)}</b>} {a.texto}</li>)}
+          </ul>
+          {outros.length > 0 && (
+            <details className="hz-outros">
+              <summary>Outros avisos ({outros.length}): turnos com menos gente do que as regras pedem, dias por preencher</summary>
+              <ul className="hz-avisos">{outros.map((a, i) => <li key={`o${i}`}>{a.data && <b>{fmtData(a.data)}</b>} {a.texto}</li>)}</ul>
+            </details>
+          )}
+        </Panel></div>
+      )}
+
+      {h && (
+        <Panel title="Pedidos dos colaboradores" hint="Folgas, férias, dias em que não podem e preferências de turno. Depois carrega em “Sugerir horário”: os pedidos entram na grelha e a app preenche o resto; aqui vês se cada pedido ficou cumprido e, se não, porquê.">
+          <Pedidos h={h} onChange={mudar} />
+        </Panel>
+      )}
+
+      {h && <div id="hz-envio"><EnvioPortal mes={mes} h={h} alterado={alterado} ultimoEnvio={envio} onRepetir={() => setEnvio(null)} /></div>}
 
       {h && cap.length > 0 && (
         <Panel title="Tamanho da equipa" hint="Por semana: turnos precisos (pelas regras acima) e dias de trabalho que a equipa tem, sem contar com quem só vem quando faltar alguém.">
