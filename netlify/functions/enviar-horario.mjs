@@ -9,6 +9,7 @@
 //   mes    — manda a sério os dias alterados ou apagados desde o último envio com sucesso;
 //   auto   — como "mes", mas só se o envio automático estiver ligado (chamado depois de guardar);
 //   config — { automatico: true | false } liga ou desliga o envio automático.
+import { createHash } from 'node:crypto'
 import { createClient } from '@supabase/supabase-js'
 import { PORTAL_URL } from '../../src/lib/escala.js'
 import { dentroDasDatas, diasParaPortal, diferencas, emBlocos, lerResposta, mapaPessoas, mesValido, MES_MINIMO } from '../../src/lib/horarioPortal.js'
@@ -21,6 +22,15 @@ export const portalEnvioDoAmbiente = () => ({
   anonKey: process.env.PORTAL_SUPABASE_ANON_KEY,
   chave: process.env.PORTAL_ENVIO_CHAVE,
 })
+
+// Impressão digital (SHA-256 em hexadecimal) da chave que o servidor tem, para comparar com a do portal.
+// Nunca a chave em si. Se a chave tiver espaços ou mudanças de linha a mais, mostra também a impressão sem eles.
+export const sha256 = t => createHash('sha256').update(t, 'utf8').digest('hex')
+export function diagnosticoChave(chave) {
+  if (!chave) return null
+  const limpa = chave.trim()
+  return { impressao: sha256(chave), comprimento: chave.length, ...(limpa !== chave ? { impressaoSemEspacos: sha256(limpa) } : {}) }
+}
 
 // Um pedido ao portal. Devolve { resposta } ou { erro }. A chave nunca entra nas mensagens de erro.
 export async function chamarPortal({ url, anonKey, chave, fetchImpl = fetch }, dias, teste) {
@@ -38,8 +48,9 @@ export async function chamarPortal({ url, anonKey, chave, fetchImpl = fetch }, d
   if (!res.ok) {
     const msg = String(corpo?.message || '')
     if (res.status === 404 || corpo?.code === 'PGRST202') return { erro: 'O portal ainda não tem a função receber_escala.' }
-    if (/chave/i.test(msg)) return { erro: 'Chave inválida: a chave do envio ainda não foi ativada no portal ou não corresponde.' }
-    return { erro: `O Portal do Colaborador respondeu com erro ${res.status}${msg ? `: ${msg.slice(0, 200)}` : ''}.` }
+    const detalhe = `(resposta do portal: ${res.status}${corpo?.code ? ` ${corpo.code}` : ''}${msg ? ` "${msg.slice(0, 200)}"` : ''})`
+    if (/chave inv/i.test(msg)) return { erro: `Chave inválida: a chave do envio ainda não foi ativada no portal ou não corresponde. ${detalhe}`, chave: true }
+    return { erro: `O Portal do Colaborador respondeu com erro ${detalhe}.` }
   }
   if (!corpo || typeof corpo !== 'object') return { erro: 'O Portal do Colaborador devolveu uma resposta inválida.' }
   return { resposta: corpo }
@@ -126,7 +137,7 @@ export async function enviarHorario({ supabase, token, body, portal, fetchImpl =
     if (!portal.anonKey || !portal.chave) r.falhou = 'O envio ainda não está configurado (faltam PORTAL_SUPABASE_ANON_KEY ou PORTAL_ENVIO_CHAVE no Netlify).'
     for (const bloco of r.falhou ? [] : emBlocos(aEnviar)) {
       const c = await chamarPortal({ ...portal, fetchImpl }, bloco, teste)
-      if (c.erro) { r.falhou = c.erro; break }
+      if (c.erro) { r.falhou = c.erro; if (c.chave) r.diagnostico = diagnosticoChave(portal.chave); break }
       r.gravados += Number(c.resposta.gravados) || 0
       r.apagados += Number(c.resposta.apagados) || 0
       const l = lerResposta(bloco, c.resposta)

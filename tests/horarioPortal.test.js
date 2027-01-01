@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { dentroDasDatas, diasParaPortal, diferencas, emBlocos, lerResposta, mapaPessoas } from '../src/lib/horarioPortal.js'
-import { enviarHorario } from '../netlify/functions/enviar-horario.mjs'
+import { enviarHorario, sha256, diagnosticoChave } from '../netlify/functions/enviar-horario.mjs'
 
 const ID_A = '11111111-1111-1111-1111-111111111111'
 const ID_B = '22222222-2222-2222-2222-222222222222'
@@ -157,11 +157,21 @@ describe('função enviar-horario', () => {
     const sb = fakeSupabase({ automatico: true })
     const r2 = await (await enviarHorario({ supabase: sb, token: 't', body: { mes: '2027-01', modo: 'auto' }, portal, fetchImpl: async () => resp(400, { message: 'Chave inválida' }), hoje: '2027-01-01' })).json()
     expect(r2.falhou).toMatch(/Chave inválida/)
+    expect(r2.diagnostico).toEqual({ impressao: sha256('segredo-de-teste'), comprimento: 16 })
+    expect(JSON.stringify(r2)).not.toContain('segredo-de-teste')
     expect(sb.t.horario_portal_enviado).toEqual([])
   })
 
   it('pessoa sem correspondência não é enviada', async () => {
     const r = await enviarHorario({ supabase: fakeSupabase(), token: 't', body: { mes: '2027-01', modo: 'dia', pessoa: 'Juan', data: '2027-01-06' }, portal, fetchImpl: vi.fn() })
     expect(r.status).toBe(400)
+  })
+})
+
+describe('diagnóstico da chave', () => {
+  it('mostra a impressão sem espaços quando a chave os tem', () => {
+    const d = diagnosticoChave(' abc\n')
+    expect(d.impressaoSemEspacos).toBe(sha256('abc'))
+    expect(sha256('abc')).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')
   })
 })

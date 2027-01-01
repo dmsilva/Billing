@@ -15,6 +15,13 @@ function Resultado({ r }) {
       <strong>{titulo}:</strong> {r.dias} {r.dias === 1 ? 'dia' : 'dias'} · {r.gravados} {r.teste ? 'aceites' : 'gravados'} · {r.apagados} apagados
       {r.falhas?.length ? ` · ${r.falhas.length} com erro` : ''}{r.fora?.length ? ` · ${r.fora.length} fora do contrato` : ''}
       {r.falhou && <div><b>Falhou:</b> {r.falhou}</div>}
+      {r.diagnostico && (
+        <div className="small">
+          Impressão digital da chave que está no Netlify: <code>{r.diagnostico.impressao}</code> ({r.diagnostico.comprimento} caracteres).
+          {r.diagnostico.impressaoSemEspacos && <> A chave tem espaços ou mudanças de linha a mais; sem eles seria <code>{r.diagnostico.impressaoSemEspacos}</code>.</>}
+          {' '}Tem de ser igual à que está no portal.
+        </div>
+      )}
       {r.falhas?.length > 0 && <ul className="hz-avisos">{r.falhas.map((f, i) => <li key={i} className="grave"><b>{f.nome} {fmt(f.data)}</b> {f.erro}</li>)}</ul>}
       {r.fora?.length > 0 && (
         <details><summary>Fora do contrato ({r.fora.length}): dias antes da entrada ou depois da saída; não se repetem</summary>
