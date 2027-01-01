@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { workbookJaneiro } from './fixtures/horarioJaneiro2027.js'
 import {
   avisos, comContexto, celulaDeTexto, corParaEstado, datasEntre, ehFds, exportarExcel, grelhaParaOrdenados, importarFolha, limparAutomatico,
-  limpezaNoDia, novoMes, preencher, coberturaRececao, periodoDoMes, folgasSemana, dividaDoAnterior, folgaPedida, textoCelula,
+  limpezaNoDia, novoMes, preencher, coberturaRececao, periodoDoMes, folgasSemana, dividaDoAnterior, folgaPedida, textoCelula, gerenciaVem, marcarGerencia,
 } from '../src/lib/horario.js'
 import { contarHorario, lerHorario } from '../src/lib/ordenados.js'
 import { lerPedidosTexto } from '../src/lib/pedidosTexto.js'
@@ -187,6 +187,18 @@ describe('horário dos colaboradores', () => {
     const fdsCom2 = datasEntre('2027-02-01', '2027-02-28').filter(d => ehFds(d) && coberturaRececao(p, d).M >= 2)
     expect(fdsCom2.length).toBeGreaterThanOrEqual(4)
     expect(avisos(p).filter(a => a.grave)).toEqual([])
+  })
+
+  it('marca à mão os dias em que a gerência vem das 8h às 12h', async () => {
+    const h = await janeiro()
+    const quarta = '2027-01-20'
+    expect(avisos(h).some(a => a.data === quarta && a.tipo === 'reforco' && a.grave)).toBe(true)
+    const m = marcarGerencia(h, quarta, true)
+    expect(gerenciaVem(m, quarta)).toBe(true)
+    expect(avisos(m).some(a => a.data === quarta && a.tipo === 'reforco')).toBe(false)
+    expect(avisos(m).some(a => a.data === quarta && a.tipo === 'reforco-feito' && a.texto.includes('gerência'))).toBe(true)
+    expect(gerenciaVem(preencher(m), quarta)).toBe(true)
+    expect(gerenciaVem(marcarGerencia(m, quarta, false), quarta)).toBe(false)
   })
 
   it('descarrega no formato do horário, que a página Ordenados lê', async () => {

@@ -3,7 +3,7 @@ import { supabase } from '../supabase'
 import { Modal, Panel, useToast } from '../components/ui'
 import {
   abreAs7, AREAS, folgaPedida, avisos as calcAvisos, capacidade, celulaDeTexto, comContexto, coberturaRececao, curtaHora, datasEntre, diaDoMes, diaSemana, ehAlta, ehFds, ehFeriado,
-  estadoPedidos, exportarExcel, folgasFixas, HORARIOS_LIMPEZA, importarExcel, limpezaNoDia, limparAutomatico, marcarIntervalo, nomeDoMes, novaPessoa, novoMes,
+  estadoPedidos, exportarExcel, folgasFixas, gerenciaVem, HORARIOS_LIMPEZA, importarExcel, limpezaNoDia, limparAutomatico, marcarGerencia, marcarIntervalo, nomeDoMes, novaPessoa, novoMes,
   precisaLimpeza, precisaRececao, quemReforca, regrasLimpeza, resumoPessoa, sugerir, textoCelula, tipoTurno, TIPOS_PEDIDO, TURNOS_RECECAO,
 } from '../lib/horario'
 import { lerPedidosTexto } from '../lib/pedidosTexto'
@@ -16,16 +16,20 @@ const fmtData = d => `${diaSemana(d)} ${diaDoMes(d)}/${d.slice(5, 7)}`
 
 // Coluna Gerência: dias em que a gerência tem de vir das 8h às 12h (só 1 rececionista de manhã e ninguém da
 // equipa a fazer o reforço). Nos dias em que a gerência não pode (quartas), fica a vermelho: falta alguém.
-function CelulaGerencia({ h, d, fora }) {
+function CelulaGerencia({ h, d, fora, onMarcar }) {
   if (fora || d.slice(0, 7) !== h.mes) return <td className="hz-ger-col" />
   const temRececao = h.equipa.some(p => p.area === 'rececao' && h.celulas[p.nome]?.[d])
   if (!temRececao) return <td className="hz-ger-col" />
+  if (gerenciaVem(h, d)) {
+    return <td className="hz-ger-col hz-ger hz-ger-marcada hz-clicavel" title="Marcado à mão: a gerência (Patrícia ou Joel) vem das 8h às 12h. Clicar para tirar." onClick={() => onMarcar(d, false)}>8–12 ✓</td>
+  }
+  const marcar = { onClick: () => onMarcar(d, true) }
   const c = coberturaRececao(h, d)
-  if (c.M !== 1 || quemReforca(h, d).length) return <td className="hz-ger-col" />
+  if (c.M !== 1 || quemReforca(h, d).length) return <td className="hz-ger-col hz-clicavel" title="Clicar para pôr a gerência (Patrícia ou Joel) das 8h às 12h neste dia" {...marcar} />
   const naoPode = (h.regras.diasSemGerencia || []).includes(new Date(`${d}T00:00:00Z`).getUTCDay())
   return naoPode
-    ? <td className="hz-ger-col hz-ger-falta" title="A gerência não pode vir às 8h neste dia: falta o reforço (Juan ou outra pessoa)">8–12 ?</td>
-    : <td className="hz-ger-col hz-ger" title="Só 1 rececionista de manhã: a gerência (Patrícia ou Joel) vem das 8h às 12h">8–12</td>
+    ? <td className="hz-ger-col hz-ger-falta hz-clicavel" title="A gerência não costuma vir às 8h neste dia: falta o reforço (Juan ou outra pessoa). Clicar para pôr a gerência." {...marcar}>8–12 ?</td>
+    : <td className="hz-ger-col hz-ger hz-clicavel" title="Só 1 rececionista de manhã: a gerência (Patrícia ou Joel) vem das 8h às 12h. Clicar para confirmar." {...marcar}>8–12</td>
 }
 
 function classeCelula(c, area) {
@@ -433,7 +437,7 @@ export default function Horario() {
                         }
                         return [<td key={k} colSpan={2} className={cls} onClick={abrir}>{c ? (c.estado === 'folga' ? (folgaPedida(c) ? '*' : '') : c.estado === 'indisponivel' ? '' : textoCelula(c)) : ''}</td>]
                       }),
-                      ...(g.area === 'rececao' ? [<CelulaGerencia key="ger" h={h} d={d} fora={fora} />] : []),
+                      ...(g.area === 'rececao' ? [<CelulaGerencia key="ger" h={h} d={d} fora={fora} onMarcar={(dia, vem) => mudar(marcarGerencia(h, dia, vem))} />] : []),
                       <td key={`conta-${g.area}`} className="hz-conta">{g.area === 'rececao' ? <ContaRececao h={h} d={d} /> : <ContaLimpeza h={h} d={d} />}</td>,
                     ])}
                   </tr>
