@@ -7,6 +7,8 @@ import {
   precisaLimpeza, precisaRececao, quemReforca, regrasLimpeza, resumoPessoa, sugerir, textoCelula, tipoTurno, TIPOS_PEDIDO, TURNOS_RECECAO,
 } from '../lib/horario'
 import { lerPedidosTexto } from '../lib/pedidosTexto'
+import EnvioPortal from '../components/EnvioPortal'
+import { pedirEnvio } from '../data/horarioPortal'
 
 const TABELA = 'horarios'
 const mesSeguinte = () => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + 1); return d.toISOString().slice(0, 7) }
@@ -233,6 +235,7 @@ export default function Horario() {
   const [verEquipa, setVerEquipa] = useState(false)
   const [ecra, setEcra] = useState(false)
   const [aEscrever, setAEscrever] = useState(null)
+  const [envio, setEnvio] = useState(null)
 
   // Esc sai do ecrã inteiro (quando não se está a escrever numa célula nem com uma janela aberta).
   useEffect(() => {
@@ -268,6 +271,7 @@ export default function Horario() {
     setH(comContexto(guardados[mes]?.dados || null, guardados[mesAntes(mes)]?.dados))
     setAlterado(false)
   }, [mes, guardados])
+  useEffect(() => { setEnvio(null) }, [mes])
 
   const mudar = novo => { setH(novo); setAlterado(true) }
   const anterior = guardados[mesAntes(mes)]?.dados
@@ -293,6 +297,11 @@ export default function Horario() {
     setGuardados(g => ({ ...g, [mes]: data }))
     setAlterado(false)
     toast('Horário guardado.')
+    // Depois de bem guardado: envia para o portal (no servidor) os dias alterados, se o envio automático estiver ligado.
+    const r = await pedirEnvio({ mes, modo: 'auto' })
+    setEnvio({ ...r, quando: Date.now() })
+    if (r.error || r.falhou || r.falhas?.length) toast('O horário ficou guardado, mas o envio para o portal falhou. Vê o aviso em “Enviar para o Portal do Colaborador”.', 'bad')
+    else if (!r.desligado && r.dias) toast(`Enviado para o portal: ${r.dias} ${r.dias === 1 ? 'dia' : 'dias'}.`)
   }
 
   async function descarregar() {
@@ -358,6 +367,8 @@ export default function Horario() {
           <Pedidos h={h} onChange={mudar} />
         </Panel>
       )}
+
+      {h && <EnvioPortal mes={mes} h={h} alterado={alterado} ultimoEnvio={envio} onRepetir={() => setEnvio(null)} />}
 
       {h && verEquipa && (
         <Panel title="Equipa e regras" hint="Quem entra na proposta, quantos dias trabalha por semana e quem só vem quando faltar alguém (reserva). Fica guardado para os meses seguintes.">
